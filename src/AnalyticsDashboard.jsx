@@ -588,10 +588,33 @@ function OverviewView(props) {
 
 function StrengthView(props) {
   const stats = props.eraExerciseStats || [];
-  const [selectedKey, setSelectedKey] = useState(stats.length ? stats[0].key : "");
+  const muscleOrder = ["Chest", "Back", "Shoulders", "Biceps", "Triceps", "Quads", "Hamstrings", "Glutes", "Calves", "Core", "Other"];
+  function getExerciseCategory(name) {
+    const n = String(name || "").toLowerCase();
+    if (/bench|chest press|chest fly|chest crossover|chest cross|chest.*fly|fly \(/.test(n)) return "Chest";
+    if (/pulldown|chin.?up|row/.test(n)) return "Back";
+    if (/lateral raise|upright row|rear delt|face pull|facepull|front raise|shoulder press|barbell press|push press|landmine.*press|press.*landmine/.test(n)) return "Shoulders";
+    if (/curl/.test(n)) return "Biceps";
+    if (/tricep|pushdown|dip/.test(n)) return "Triceps";
+    if (/front squat|back squat|hack squat|goblet squat|cossack squat|sumo squat|split squat|bulgarian|reverse lunge|\\blunge\\b|single leg squat|leg extension|thruster/.test(n)) return "Quads";
+    if (/rdl|romanian deadlift|stiff.?leg deadlift|good morning|leg curl|deadlift/.test(n)) return "Hamstrings";
+    if (/hip thrust|glute kickback|glute pull through/.test(n)) return "Glutes";
+    if (/calf raise/.test(n)) return "Calves";
+    if (/crunch|knee raise|leg raise|plank|pallof/.test(n)) return "Core";
+    return "Other";
+  }
+  const orderedStats = stats.slice().sort(function(a, b) {
+    const ca = getExerciseCategory(a.name), cb = getExerciseCategory(b.name);
+    const group = muscleOrder.indexOf(ca) - muscleOrder.indexOf(cb);
+    if (group !== 0) return group;
+    const name = a.name.localeCompare(b.name);
+    if (name !== 0) return name;
+    return a.era.localeCompare(b.era);
+  });
+  const [selectedKey, setSelectedKey] = useState(orderedStats.length ? orderedStats[0].key : "");
   useEffect(function() {
-    if (!stats.some(function(item) { return item.key === selectedKey; }) && stats.length) setSelectedKey(stats[0].key);
-  }, [stats, selectedKey]);
+    if (!orderedStats.some(function(item) { return item.key === selectedKey; }) && orderedStats.length) setSelectedKey(orderedStats[0].key);
+  }, [orderedStats, selectedKey]);
   const selected = stats.find(function(item) { return item.key === selectedKey; }) || null;
   const history = selected ? selected.history : [];
   const latest = history.length ? history[history.length - 1] : null;
@@ -611,7 +634,7 @@ function StrengthView(props) {
           <Panel title="Exercise explorer" subtitle="Choose a movement and training era to inspect progression" className="ad-explorer">
             <div className="ad-select-wrap">
               <select value={selectedKey} onChange={function(event) { setSelectedKey(event.target.value); }} aria-label="Choose exercise and training era">
-                {stats.map(function(item) { return <option key={item.key} value={item.key}>{item.name} — {item.era}</option>; })}
+                {orderedStats.map(function(item) { return <option key={item.key} value={item.key}>{getExerciseCategory(item.name)} · {item.name} — {item.era}</option>; })}
               </select>
               <span>⌄</span>
             </div>
