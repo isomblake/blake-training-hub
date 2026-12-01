@@ -441,6 +441,16 @@
   white-space: nowrap;
 }
 
+.ad-detail-button {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  font: inherit;
+  color: var(--ad-cyan);
+}
+.ad-detail-button:hover, .ad-detail-button:focus-visible { text-decoration: underline; }
+
 .ad-bars-list {
   display: grid;
   gap: 11px;
