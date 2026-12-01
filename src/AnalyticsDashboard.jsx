@@ -453,7 +453,8 @@ function OverviewView(props) {
   const recentExercises = props.exerciseStats.slice(0, 4);
   const activeWeeks = weeklyRows.length;
   const last7 = props.allSessions.filter(function(session) { return session.date >= dateOffset(6); }).length;
-  const currentWeek = weeklyRows.length ? weeklyRows[weeklyRows.length - 1] : null;
+  const currentWeekKey = getWeekStart(toLocalDateString(new Date()));
+  const currentWeek = weeklyRows.find(function(row) { return row.week === currentWeekKey; }) || { sessions: 0, sets: 0 };
 
   return (
     <div className="ad-view">
