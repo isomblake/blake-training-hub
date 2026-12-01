@@ -1272,6 +1272,50 @@
   letter-spacing: .8px;
 }
 
+
+.ad-effort-summary {
+  align-items: flex-end;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 3px 0 8px;
+}
+
+.ad-effort-summary strong {
+  color: var(--ad-cyan);
+  font-size: 25px;
+  font-weight: 850;
+  letter-spacing: -.7px;
+  line-height: 1;
+}
+
+.ad-effort-summary strong small {
+  color: var(--ad-muted);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0;
+}
+
+.ad-effort-summary span {
+  color: var(--ad-muted);
+  font-size: 9px;
+  text-align: right;
+}
+
+.ad-effort-track {
+  background: rgba(255,255,255,.055);
+  border-radius: 99px;
+  height: 8px;
+  overflow: hidden;
+}
+
+.ad-effort-track > div {
+  background: linear-gradient(90deg, var(--ad-cyan), var(--ad-violet));
+  border-radius: 99px;
+  height: 100%;
+  min-width: 2px;
+}
+
 @media (min-width: 620px) {
   .analytics-dashboard {
     margin: 0 auto;
