@@ -141,6 +141,7 @@ function enrichSessions(sessions) {
       return {
         id: session.id,
         date: String(session.date).slice(0, 10),
+        trainingEra: String(session.date).slice(0, 10) < "2026-04-06" ? "Force USA Era" : "RP Era",
         weekNumber: session.week_number,
         mesocycleId: session.mesocycle_id,
         notes: session.notes || "",
@@ -532,65 +533,58 @@ function OverviewView(props) {
 }
 
 function StrengthView(props) {
-  const stats = props.exerciseStats;
-  const [selectedName, setSelectedName] = useState(stats.length ? stats[0].name : "");
+  const stats = props.eraExerciseStats || [];
+  const [selectedKey, setSelectedKey] = useState(stats.length ? stats[0].key : "");
   useEffect(function() {
-    if (!stats.some(function(item) { return item.name === selectedName; }) && stats.length) {
-      setSelectedName(stats[0].name);
-    }
-  }, [stats, selectedName]);
-
-  const selected = stats.find(function(item) { return item.name === selectedName; }) || null;
+    if (!stats.some(function(item) { return item.key === selectedKey; }) && stats.length) setSelectedKey(stats[0].key);
+  }, [stats, selectedKey]);
+  const selected = stats.find(function(item) { return item.key === selectedKey; }) || null;
   const history = selected ? selected.history : [];
   const latest = history.length ? history[history.length - 1] : null;
   const first = history.length ? history[0] : null;
   const change = history.length > 1 && first && latest && first.bestE1rm > 0 ? (latest.bestE1rm / first.bestE1rm - 1) * 100 : null;
-  const personalRecords = stats
-    .filter(function(item) { return item.bestE1rm > 0; })
-    .slice()
-    .sort(function(a, b) { return b.lastDate.localeCompare(a.lastDate); })
-    .slice(0, 5);
-
+  const personalRecords = stats.filter(function(item) { return item.bestE1rm > 0; }).slice().sort(function(a, b) {
+    return b.lastDate.localeCompare(a.lastDate);
+  }).slice(0, 8);
   return (
     <div className="ad-view">
       <div className="ad-section-intro">
         <div><span className="ad-eyebrow">EXERCISE PERFORMANCE</span><h3>Strength progression</h3></div>
-        <div className="ad-muted-note">Compare each movement with its own history</div>
+        <div className="ad-muted-note">Era-separated comparisons · reconstructed by date</div>
       </div>
       {!stats.length ? <EmptyState title="No strength history yet" copy="Completed sets with a recorded load will appear here." /> : (
         <>
-          <Panel title="Exercise explorer" subtitle="Choose a movement to inspect its progression" className="ad-explorer">
+          <Panel title="Exercise explorer" subtitle="Choose a movement and training era to inspect progression" className="ad-explorer">
             <div className="ad-select-wrap">
-              <select value={selectedName} onChange={function(event) { setSelectedName(event.target.value); }} aria-label="Choose exercise">
-                {stats.map(function(item) { return <option key={item.name} value={item.name}>{item.name}</option>; })}
+              <select value={selectedKey} onChange={function(event) { setSelectedKey(event.target.value); }} aria-label="Choose exercise and training era">
+                {stats.map(function(item) { return <option key={item.key} value={item.key}>{item.name} — {item.era}</option>; })}
               </select>
               <span>⌄</span>
             </div>
             {selected ? (
               <>
                 <div className="ad-lift-header">
-                  <div><span className="ad-eyebrow">BEST ESTIMATED PERFORMANCE</span><div className="ad-lift-number">{formatNumber(selected.bestE1rm, 1)}<small> lb</small></div><span className="ad-muted-note">Estimated 1RM · logged load scale</span></div>
-                  <div className={"ad-change-pill " + (change == null ? "" : change >= 0 ? "is-positive" : "is-negative")}>{change == null ? "One data point" : (change >= 0 ? "+" : "") + change.toFixed(1) + "%"}<span>earliest → latest</span></div>
+                  <div><span className="ad-eyebrow">{selected.era.toUpperCase()} · BEST ESTIMATED PERFORMANCE</span><div className="ad-lift-number">{formatNumber(selected.bestE1rm, 1)}<small> lb</small></div><span className="ad-muted-note">Estimated 1RM · effective load scale</span></div>
+                  <div className={"ad-change-pill " + (change == null ? "" : change >= 0 ? "is-positive" : "is-negative")}>{change == null ? "Insufficient trend" : (change >= 0 ? "+" : "") + change.toFixed(1) + "%"}<span>earliest → latest within era</span></div>
                 </div>
                 <div className="ad-lift-metrics">
-                  <div><span>Heaviest set</span><strong>{selected.heaviestWeight ? formatNumber(selected.heaviestWeight, 1) + " lb" : "—"}</strong></div>
+                  <div><span>Heaviest effective set</span><strong>{selected.heaviestEffectiveLoad ? formatNumber(selected.heaviestEffectiveLoad, 1) + " lb" : "—"}</strong></div>
                   <div><span>Best rep set</span><strong>{formatNumber(selected.bestReps)} reps</strong></div>
                   <div><span>Sessions logged</span><strong>{formatNumber(selected.sessions)}</strong></div>
                 </div>
-                <div className="ad-chart-heading"><strong>Estimated 1RM trend</strong><span>{history.length} recorded sessions</span></div>
+                <div className="ad-chart-heading"><strong>Estimated 1RM trend</strong><span>{history.length} recorded sessions · {selected.era}</span></div>
                 <LineChart items={history.map(function(item) { return { date: item.date, value: item.bestE1rm }; })} color="var(--ad-cyan)" label="Estimated one rep max trend" digits={1} />
-                <div className="ad-footnote">Use this as a directional trend. Comparisons are most meaningful when exercise setup, equipment, technique, and rep range stay consistent.</div>
+                <div className="ad-footnote">Training eras are reconstructed from dates: Force USA before Apr 6, 2026; RP Era from Apr 6, 2026 onward, based on the start of Meso 0. This is an analytical label, not native session metadata. Compare trends within the same exercise and era; e1RM is estimated, uses 3–10 rep sets, and cable loads are adjusted for the 2:1 system.</div>
               </>
             ) : null}
           </Panel>
-
-          <Panel title="Recent exercise records" subtitle="Best estimate within each movement · not ranked across exercises">
+          <Panel title="Recent exercise records" subtitle="Latest best estimates within each era · not ranked across exercises">
             <div className="ad-list">
               {personalRecords.map(function(item) {
                 return (
-                  <button type="button" className="ad-record-row" key={item.name} onClick={function() { setSelectedName(item.name); }}>
+                  <button type="button" className="ad-record-row" key={item.key} onClick={function() { setSelectedKey(item.key); }}>
                     <span className="ad-record-rank">PR</span>
-                    <span className="ad-list-main"><strong>{item.name}</strong><span>{item.sessions} sessions · last trained {formatDate(item.lastDate, { month: "short", day: "numeric" })}</span></span>
+                    <span className="ad-list-main"><strong>{item.name}</strong><span>{item.era} · {item.sessions} sessions · last trained {formatDate(item.lastDate, { month: "short", day: "numeric" })}</span></span>
                     <strong className="ad-record-value">{formatNumber(item.bestE1rm, 1)} lb</strong>
                     <span className="ad-chevron">›</span>
                   </button>
@@ -927,6 +921,32 @@ export default function AnalyticsDashboard() {
     });
   }, [rangeSessions]);
 
+  const eraExerciseStats = useMemo(function() {
+    const map = {};
+    getSetsInSessions(rangeSessions).forEach(function(set) {
+      const era = set.date < "2026-04-06" ? "Force USA Era" : "RP Era";
+      const key = set.exerciseName + "::" + era;
+      if (!map[key]) map[key] = { key: key, name: set.exerciseName, era: era, sessionsSeen: {}, historyBySession: {}, bestE1rm: 0, heaviestEffectiveLoad: 0, bestReps: 0, sets: 0, lastDate: set.date };
+      const item = map[key];
+      item.sets += 1;
+      item.sessionsSeen[set.sessionId] = true;
+      item.lastDate = item.lastDate < set.date ? set.date : item.lastDate;
+      item.heaviestEffectiveLoad = Math.max(item.heaviestEffectiveLoad, set.effectiveLoad || 0);
+      item.bestReps = Math.max(item.bestReps, set.reps || 0);
+      const e1rm = getE1rm(set);
+      if (e1rm != null) {
+        item.bestE1rm = Math.max(item.bestE1rm, e1rm);
+        if (!item.historyBySession[set.sessionId]) item.historyBySession[set.sessionId] = { date: set.date, bestE1rm: 0 };
+        item.historyBySession[set.sessionId].bestE1rm = Math.max(item.historyBySession[set.sessionId].bestE1rm, e1rm);
+      }
+    });
+    return Object.keys(map).map(function(key) {
+      const item = map[key];
+      const history = Object.keys(item.historyBySession).map(function(id) { return item.historyBySession[id]; }).sort(function(a, b) { return a.date.localeCompare(b.date); });
+      return Object.assign({}, item, { sessions: Object.keys(item.sessionsSeen).length, history: history, latestE1rm: history.length ? history[history.length - 1].bestE1rm : null });
+    }).sort(function(a, b) { return b.sessions - a.sessions || b.sets - a.sets; });
+  }, [rangeSessions]);
+
   const allTimeSummary = useMemo(function() {
     const totalMinutes = allSessions.reduce(function(total, session) { return total + (session.durationMinutes || 0); }, 0);
     const allSets = getSetsInSessions(allSessions);
@@ -993,7 +1013,7 @@ export default function AnalyticsDashboard() {
       ) : (
         <>
           {activeTab === "overview" ? <OverviewView sessions={rangeSessions} allSessions={allSessions} landmarks={landmarks} exerciseStats={exerciseStats} range={range} /> : null}
-          {activeTab === "strength" ? <StrengthView exerciseStats={exerciseStats} /> : null}
+          {activeTab === "strength" ? <StrengthView eraExerciseStats={eraExerciseStats} /> : null}
           {activeTab === "volume" ? <VolumeView allSessions={allSessions} rangeSessions={rangeSessions} landmarks={landmarks} /> : null}
           {activeTab === "longevity" ? <LongevityView allSessions={allSessions} summary={allTimeSummary} /> : null}
           {activeTab === "body" ? <BodyHealthView bodyComp={bodyComp} healthDaily={healthDaily} /> : null}
