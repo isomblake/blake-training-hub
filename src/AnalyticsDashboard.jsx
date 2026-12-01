@@ -447,11 +447,9 @@ function OverviewView(props) {
     return total + (session.durationMinutes || 0);
   }, 0);
   const weeklyRows = getWeeklySetMap(sessions);
-  const monthlyRows = getMonthlyRows(sessions, 12);
   const rangeLabel = props.range === "all" ? "All recorded time" : "Selected period";
   const muscleRows = getMuscleVolumes(props.allSessions, props.landmarks).slice(0, 6);
   const recentExercises = props.exerciseStats.slice(0, 4);
-  const maxMonth = Math.max(1, ...monthlyRows.map(function(row) { return row.sessions; }));
   const activeWeeks = weeklyRows.length;
   const last7 = props.allSessions.filter(function(session) { return session.date >= dateOffset(6); }).length;
   const currentWeek = weeklyRows.length ? weeklyRows[weeklyRows.length - 1] : null;
