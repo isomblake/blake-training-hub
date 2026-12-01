@@ -141,6 +141,7 @@ function enrichSessions(sessions) {
       return {
         id: session.id,
         date: String(session.date).slice(0, 10),
+        trainingEra: String(session.date).slice(0, 10) < "2026-04-06" ? "Force USA Era" : "RP Era",
         weekNumber: session.week_number,
         mesocycleId: session.mesocycle_id,
         notes: session.notes || "",
@@ -532,65 +533,58 @@ function OverviewView(props) {
 }
 
 function StrengthView(props) {
-  const stats = props.exerciseStats;
-  const [selectedName, setSelectedName] = useState(stats.length ? stats[0].name : "");
+  const stats = props.eraExerciseStats || [];
+  const [selectedKey, setSelectedKey] = useState(stats.length ? stats[0].key : "");
   useEffect(function() {
-    if (!stats.some(function(item) { return item.name === selectedName; }) && stats.length) {
-      setSelectedName(stats[0].name);
-    }
-  }, [stats, selectedName]);
-
-  const selected = stats.find(function(item) { return item.name === selectedName; }) || null;
+    if (!stats.some(function(item) { return item.key === selectedKey; }) && stats.length) setSelectedKey(stats[0].key);
+  }, [stats, selectedKey]);
+  const selected = stats.find(function(item) { return item.key === selectedKey; }) || null;
   const history = selected ? selected.history : [];
   const latest = history.length ? history[history.length - 1] : null;
   const first = history.length ? history[0] : null;
   const change = history.length > 1 && first && latest && first.bestE1rm > 0 ? (latest.bestE1rm / first.bestE1rm - 1) * 100 : null;
-  const personalRecords = stats
-    .filter(function(item) { return item.bestE1rm > 0; })
-    .slice()
-    .sort(function(a, b) { return b.lastDate.localeCompare(a.lastDate); })
-    .slice(0, 5);
-
+  const personalRecords = stats.filter(function(item) { return item.bestE1rm > 0; }).slice().sort(function(a, b) {
+    return b.lastDate.localeCompare(a.lastDate);
+  }).slice(0, 8);
   return (
     <div className="ad-view">
       <div className="ad-section-intro">
         <div><span className="ad-eyebrow">EXERCISE PERFORMANCE</span><h3>Strength progression</h3></div>
-        <div className="ad-muted-note">Compare each movement with its own history</div>
+        <div className="ad-muted-note">Era-separated comparisons · reconstructed by date</div>
       </div>
       {!stats.length ? <EmptyState title="No strength history yet" copy="Completed sets with a recorded load will appear here." /> : (
         <>
-          <Panel title="Exercise explorer" subtitle="Choose a movement to inspect its progression" className="ad-explorer">
+          <Panel title="Exercise explorer" subtitle="Choose a movement and training era to inspect progression" className="ad-explorer">
             <div className="ad-select-wrap">
-              <select value={selectedName} onChange={function(event) { setSelectedName(event.target.value); }} aria-label="Choose exercise">
-                {stats.map(function(item) { return <option key={item.name} value={item.name}>{item.name}</option>; })}
+              <select value={selectedKey} onChange={function(event) { setSelectedKey(event.target.value); }} aria-label="Choose exercise and training era">
+                {stats.map(function(item) { return <option key={item.key} value={item.key}>{item.name} — {item.era}</option>; })}
               </select>
               <span>⌄</span>
             </div>
             {selected ? (
               <>
                 <div className="ad-lift-header">
-                  <div><span className="ad-eyebrow">BEST ESTIMATED PERFORMANCE</span><div className="ad-lift-number">{formatNumber(selected.bestE1rm, 1)}<small> lb</small></div><span className="ad-muted-note">Estimated 1RM · logged load scale</span></div>
-                  <div className={"ad-change-pill " + (change == null ? "" : change >= 0 ? "is-positive" : "is-negative")}>{change == null ? "One data point" : (change >= 0 ? "+" : "") + change.toFixed(1) + "%"}<span>earliest → latest</span></div>
+                  <div><span className="ad-eyebrow">{selected.era.toUpperCase()} · BEST ESTIMATED PERFORMANCE</span><div className="ad-lift-number">{formatNumber(selected.bestE1rm, 1)}<small> lb</small></div><span className="ad-muted-note">Estimated 1RM · effective load scale</span></div>
+                  <div className={"ad-change-pill " + (change == null ? "" : change >= 0 ? "is-positive" : "is-negative")}>{change == null ? "Insufficient trend" : (change >= 0 ? "+" : "") + change.toFixed(1) + "%"}<span>earliest → latest within era</span></div>
                 </div>
                 <div className="ad-lift-metrics">
-                  <div><span>Heaviest set</span><strong>{selected.heaviestWeight ? formatNumber(selected.heaviestWeight, 1) + " lb" : "—"}</strong></div>
+                  <div><span>Heaviest effective set</span><strong>{selected.heaviestEffectiveLoad ? formatNumber(selected.heaviestEffectiveLoad, 1) + " lb" : "—"}</strong></div>
                   <div><span>Best rep set</span><strong>{formatNumber(selected.bestReps)} reps</strong></div>
                   <div><span>Sessions logged</span><strong>{formatNumber(selected.sessions)}</strong></div>
                 </div>
-                <div className="ad-chart-heading"><strong>Estimated 1RM trend</strong><span>{history.length} recorded sessions</span></div>
+                <div className="ad-chart-heading"><strong>Estimated 1RM trend</strong><span>{history.length} recorded sessions · {selected.era}</span></div>
                 <LineChart items={history.map(function(item) { return { date: item.date, value: item.bestE1rm }; })} color="var(--ad-cyan)" label="Estimated one rep max trend" digits={1} />
-                <div className="ad-footnote">Use this as a directional trend. Comparisons are most meaningful when exercise setup, equipment, technique, and rep range stay consistent.</div>
+                <div className="ad-footnote">Training eras are reconstructed from dates: Force USA before Apr 6, 2026; RP Era from Apr 6, 2026 onward, based on the start of Meso 0. This is an analytical label, not native session metadata. Compare trends within the same exercise and era; e1RM is estimated, uses 3–10 rep sets, and cable loads are adjusted for the 2:1 system.</div>
               </>
             ) : null}
           </Panel>
-
-          <Panel title="Recent exercise records" subtitle="Best estimate within each movement · not ranked across exercises">
+          <Panel title="Recent exercise records" subtitle="Latest best estimates within each era · not ranked across exercises">
             <div className="ad-list">
               {personalRecords.map(function(item) {
                 return (
-                  <button type="button" className="ad-record-row" key={item.name} onClick={function() { setSelectedName(item.name); }}>
+                  <button type="button" className="ad-record-row" key={item.key} onClick={function() { setSelectedKey(item.key); }}>
                     <span className="ad-record-rank">PR</span>
-                    <span className="ad-list-main"><strong>{item.name}</strong><span>{item.sessions} sessions · last trained {formatDate(item.lastDate, { month: "short", day: "numeric" })}</span></span>
+                    <span className="ad-list-main"><strong>{item.name}</strong><span>{item.era} · {item.sessions} sessions · last trained {formatDate(item.lastDate, { month: "short", day: "numeric" })}</span></span>
                     <strong className="ad-record-value">{formatNumber(item.bestE1rm, 1)} lb</strong>
                     <span className="ad-chevron">›</span>
                   </button>
@@ -604,405 +598,3 @@ function StrengthView(props) {
   );
 }
 
-function VolumeView(props) {
-  const volumes = getMuscleVolumes(props.allSessions, props.landmarks);
-  const maximum = Math.max(1, ...volumes.map(function(item) { return item.mrv || item.setsPerWeek; }));
-  const weeks = getWeeklySetMap(props.rangeSessions).slice(-8);
-  const allSets = getSetsInSessions(props.allSessions);
-  const exerciseInstances = {};
-  allSets.forEach(function(set) {
-    const key = set.sessionId + "::" + set.exerciseId;
-    if (!exerciseInstances[key]) exerciseInstances[key] = { rir: null };
-    if (set.rir != null) exerciseInstances[key].rir = set.rir;
-  });
-  const rirObserved = Object.values(exerciseInstances).filter(function(item) { return item.rir != null; });
-  const rirSets = rirObserved.length;
-  const rirCoverage = Object.keys(exerciseInstances).length ? rirSets / Object.keys(exerciseInstances).length * 100 : 0;
-  const averageRir = rirObserved.length ? rirObserved.reduce(function(total, item) { return total + item.rir; }, 0) / rirObserved.length : null;
-  const maxWeekly = Math.max(1, ...weeks.map(function(item) { return item.sets; }));
-  return (
-    <div className="ad-view">
-      <div className="ad-section-intro">
-        <div><span className="ad-eyebrow">HYPERTROPHY DOSE</span><h3>Volume & muscle balance</h3></div>
-        <div className="ad-muted-note">Rolling 4-week average</div>
-      </div>
-      <div className="ad-volume-note">
-        <div className="ad-volume-note-mark">i</div>
-        <p>These comparisons use your saved MEV, MAV, and MRV landmarks. They are planning references, not fixed biological limits. Counts are direct primary-muscle sets only.</p>
-      </div>
-      {!volumes.length ? <EmptyState title="No volume data yet" /> : (
-        <Panel title="Weekly sets by muscle" subtitle="Average sets per week across the last 28 days">
-          <div className="ad-volume-legend"><span><i className="ad-dot ad-dot-mev" /> MEV</span><span><i className="ad-dot ad-dot-mav" /> MAV</span><span><i className="ad-dot ad-dot-mrv" /> MRV</span></div>
-          <div className="ad-volume-list">
-            {volumes.map(function(item) {
-              const fill = Math.min(100, item.setsPerWeek / maximum * 100);
-              const mev = item.mev / maximum * 100;
-              const mav = item.mav / maximum * 100;
-              const mrv = item.mrv / maximum * 100;
-              let statusClass = "is-neutral";
-              if (item.status === "Below MEV") statusClass = "is-low";
-              else if (item.status === "MEV–MAV") statusClass = "is-target";
-              else if (item.status === "MAV–MRV") statusClass = "is-high";
-              else if (item.status === "Above MRV") statusClass = "is-over";
-              return (
-                <div className="ad-volume-row" key={item.muscle}>
-                  <div className="ad-volume-row-head">
-                    <strong>{item.label}</strong>
-                    <span className={"ad-volume-status " + statusClass}>{item.status}</span>
-                  </div>
-                  <div className="ad-volume-scale">
-                    <div className="ad-volume-band band-mev" style={{ left: "0%", width: mev + "%" }} />
-                    <div className="ad-volume-band band-mav" style={{ left: mev + "%", width: Math.max(0, mav - mev) + "%" }} />
-                    <div className="ad-volume-band band-mrv" style={{ left: mav + "%", width: Math.max(0, mrv - mav) + "%" }} />
-                    <div className="ad-volume-current" style={{ width: fill + "%" }} />
-                  </div>
-                  <div className="ad-volume-row-foot">
-                    <span>{item.setsPerWeek.toFixed(1)} sets / wk</span>
-                    <span>{item.frequency28 ? item.frequency28 + " sessions / 28d" : "No recent sessions"}</span>
-                    <span>{item.mev} / {item.mav} / {item.mrv}</span>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-          <div className="ad-footnote">Reference labels show MEV / MAV / MRV. Empty or low-volume groups are retained so gaps are visible.</div>
-        </Panel>
-      )}
-      <Panel title="Weekly training volume" subtitle="Total logged sets across recent active training weeks">
-        {weeks.length ? (
-          <div className="ad-week-bars">
-            {weeks.map(function(week) {
-              return (
-                <div className="ad-week-col" key={week.week}>
-                  <strong>{week.sets}</strong>
-                  <div className="ad-week-bar-track"><div style={{ height: (week.sets / maxWeekly * 100) + "%" }} /></div>
-                  <span>{formatDate(week.week, { month: "short", day: "numeric" })}</span>
-                </div>
-              );
-            })}
-          </div>
-        ) : <EmptyState copy="Weekly totals appear after completed sessions." />}
-      </Panel>
-      <Panel title="Effort tracking" subtitle="Actual set-level RIR data coverage">
-        <div className="ad-effort-summary">
-          <strong>{formatNumber(rirSets)}<small> / {formatNumber(allSets.length)} sets</small></strong>
-          <span>{rirCoverage.toFixed(0)}% of completed sets have an RIR tag</span>
-        </div>
-        <div className="ad-effort-track"><div style={{ width: rirCoverage + "%" }} /></div>
-        <div className="ad-footnote">Session-level RIR is a planned target, not a substitute for actual set effort. No RPE values are currently recorded. RIR is recorded on the final set of an exercise. Coverage and average RIR therefore use exercise-level observations, not individual-set denominators. The dashboard does not infer effort where it was not saved.</div>
-      </Panel>
-    </div>
-  );
-}
-
-function LongevityView(props) {
-  const sessions = props.allSessions;
-  const sets = getSetsInSessions(sessions);
-  const totalMinutes = sessions.reduce(function(total, session) { return total + (session.durationMinutes || 0); }, 0);
-  const totalReps = sessions.reduce(function(total, session) { return total + session.reps; }, 0);
-  const weeklyRows = getWeeklySetMap(sessions);
-  const monthlyRows = getMonthlyRows(sessions, 12);
-  const maxMonth = Math.max(1, ...monthlyRows.map(function(row) { return row.minutes; }));
-  const streak = getMaxWeeklyStreak(weeklyRows);
-  const activeWeeks = weeklyRows.length;
-  const nextMilestone = Math.max(150, Math.ceil((totalMinutes / 60 + 0.01) / 50) * 50);
-  const progress = Math.min(100, totalMinutes / 60 / nextMilestone * 100);
-  const firstDate = sessions.length ? sessions[0].date : null;
-  const lastDate = sessions.length ? sessions[sessions.length - 1].date : null;
-  const sessionsWithDuration = sessions.filter(function(session) { return session.durationMinutes != null; }).length;
-  const avgMinutes = sessionsWithDuration ? totalMinutes / sessionsWithDuration : 0;
-
-  return (
-    <div className="ad-view">
-      <div className="ad-section-intro">
-        <div><span className="ad-eyebrow">THE LONG GAME</span><h3>Your training ledger</h3></div>
-        <div className="ad-muted-note">{firstDate && lastDate ? formatDate(firstDate) + " – " + formatDate(lastDate) : "No completed sessions yet"}</div>
-      </div>
-      <div className="ad-lifetime-hero">
-        <div className="ad-lifetime-main">
-          <span className="ad-eyebrow">TOTAL TIME INVESTED</span>
-          <div className="ad-lifetime-number">{formatHours(totalMinutes)}<small> hours</small></div>
-          <p>Recorded time spent in completed training sessions.</p>
-        </div>
-        <div className="ad-lifetime-ring" style={{ "--ad-progress": progress + "%" }}>
-          <div><strong>{progress.toFixed(0)}%</strong><span>to {nextMilestone}h</span></div>
-        </div>
-      </div>
-      <div className="ad-metric-grid ad-lifetime-grid">
-        <MetricCard label="Workouts completed" value={formatNumber(sessions.length)} detail="All-time in this app" accent="var(--ad-cyan)" />
-        <MetricCard label="Total logged sets" value={formatNumber(sets.length)} detail="All-time in this app" accent="var(--ad-violet)" />
-        <MetricCard label="Total repetitions" value={formatNumber(totalReps)} detail="All-time in this app" accent="var(--ad-lime)" />
-        <MetricCard label="Average workout" value={formatDuration(avgMinutes)} detail="Recorded duration" accent="var(--ad-amber)" />
-      </div>
-      <div className="ad-content-grid">
-        <Panel title="Consistency over time" subtitle="A training week counts when at least one completed session is recorded">
-          <div className="ad-consistency-stats">
-            <div><strong>{formatNumber(activeWeeks)}</strong><span>Active weeks</span></div>
-            <div><strong>{formatNumber(streak)}</strong><span>Best weekly streak</span></div>
-            <div><strong>{formatNumber(weeklyRows.length ? sessions.length / activeWeeks : 0, 1)}</strong><span>Sessions per active week</span></div>
-          </div>
-          <ActivityCalendar sessions={sessions} />
-        </Panel>
-        <Panel title="Monthly investment" subtitle="Minutes recorded in completed sessions">
-          {monthlyRows.length ? (
-            <div className="ad-month-list">
-              {monthlyRows.map(function(row) {
-                return (
-                  <div className="ad-month-row" key={row.month}>
-                    <span>{row.label}</span>
-                    <div className="ad-month-track"><div style={{ width: (row.minutes / maxMonth * 100) + "%" }} /></div>
-                    <strong>{formatNumber(row.minutes / 60, 1)}h</strong>
-                  </div>
-                );
-              })}
-            </div>
-          ) : <EmptyState copy="Monthly totals will build as sessions are completed." />}
-        </Panel>
-      </div>
-      <Panel title="How to read these numbers" subtitle="Useful definitions, not vanity metrics">
-        <div className="ad-definition-list">
-          <div><strong>Training time</strong><p>Session duration saved when you finish a workout. It includes normal rest periods and transitions; it is not continuous time under tension.</p></div>
-          <div><strong>Logged sets</strong><p>Every saved set record in completed sessions. Set count is a measure of training work, not a guarantee that every set was equally stimulative.</p></div>
-          <div><strong>Volume load</strong><p>Load × reps can help compare the same exercise over time, but should not be treated as a universal measure of hypertrophy stimulus across different exercises.</p></div>
-        </div>
-      </Panel>
-    </div>
-  );
-}
-
-function BodyHealthView(props) {
-  const body = props.bodyComp;
-  const health = props.healthDaily;
-  const latestBody = body.length ? body[body.length - 1] : null;
-  const latestHealth = health.length ? health[health.length - 1] : null;
-  const latestHealthDate = latestHealth ? latestHealth.date : null;
-  const healthAge = latestHealthDate ? Math.max(0, Math.round((new Date(toLocalDateString(new Date()) + "T12:00:00") - parseLocalDate(latestHealthDate)) / 86400000)) : null;
-  const isStale = healthAge != null && healthAge > 14;
-  const weightPoints = body.filter(function(item) { return item.weight_lbs != null; }).map(function(item) { return { date: item.date, value: Number(item.weight_lbs) }; });
-  const bodyFatPoints = body.filter(function(item) { return item.body_fat_pct != null; }).map(function(item) { return { date: item.date, value: Number(item.body_fat_pct) }; });
-  const leanPoints = body.filter(function(item) { return item.lean_mass_lbs != null; }).map(function(item) { return { date: item.date, value: Number(item.lean_mass_lbs) }; });
-  const resting = health.filter(function(item) { return item.resting_hr != null; });
-  const hrv = health.filter(function(item) { return item.hrv_sdnn != null; });
-  const latestRhr = resting.length ? resting[resting.length - 1] : null;
-  const latestHrv = hrv.length ? hrv[hrv.length - 1] : null;
-
-  return (
-    <div className="ad-view">
-      <div className="ad-section-intro">
-        <div><span className="ad-eyebrow">BODY COMPOSITION & RECOVERY DATA</span><h3>Beyond the weight room</h3></div>
-        <div className="ad-muted-note">{body.length + " body readings · " + health.length + " health days"}</div>
-      </div>
-      {isStale ? (
-        <div className="ad-stale-banner">
-          <strong>Historical health data</strong>
-          <span>Last imported day: {formatDate(latestHealthDate)}. These readings are not current recovery status.</span>
-        </div>
-      ) : null}
-      {latestBody ? (
-        <>
-          <div className="ad-metric-grid">
-            <MetricCard label="Latest recorded weight" value={latestBody.weight_lbs != null ? formatNumber(latestBody.weight_lbs, 1) + " lb" : "—"} detail={formatDate(latestBody.date)} accent="var(--ad-cyan)" />
-            <MetricCard label="Body fat" value={latestBody.body_fat_pct != null ? formatNumber(latestBody.body_fat_pct, 1) + "%" : "—"} detail="Scale estimate" accent="var(--ad-amber)" />
-            <MetricCard label="Lean mass" value={latestBody.lean_mass_lbs != null ? formatNumber(latestBody.lean_mass_lbs, 1) + " lb" : "—"} detail="Scale estimate" accent="var(--ad-lime)" />
-            <MetricCard label="Fat mass" value={latestBody.fat_mass_lbs != null ? formatNumber(latestBody.fat_mass_lbs, 1) + " lb" : "—"} detail="Scale estimate" accent="var(--ad-violet)" />
-          </div>
-          <div className="ad-content-grid">
-            <Panel title="Body-weight trend" subtitle="Recorded scale measurements">
-              <LineChart items={weightPoints} color="var(--ad-cyan)" label="Body weight trend" digits={1} />
-            </Panel>
-            <Panel title="Body composition" subtitle="Scale-estimated readings over time">
-              {bodyFatPoints.length > 1 ? <LineChart items={bodyFatPoints} color="var(--ad-amber)" label="Body fat percentage trend" digits={1} /> : <EmptyState copy="More body-fat readings are needed for a trend." />}
-              {leanPoints.length > 1 ? <div className="ad-secondary-chart"><div className="ad-chart-heading"><strong>Lean mass</strong><span>Scale estimate</span></div><LineChart items={leanPoints} color="var(--ad-lime)" label="Lean mass trend" digits={1} /></div> : null}
-            </Panel>
-          </div>
-        </>
-      ) : <EmptyState title="No body-composition readings" copy="Body-composition entries will appear here when they are added to the app." />}
-
-      <Panel title="Health data availability" subtitle="Apple Health records currently stored in the app">
-        <div className="ad-health-status">
-          <div><span>Latest health record</span><strong>{latestHealthDate ? formatDate(latestHealthDate) : "No data"}</strong></div>
-          <div><span>Days since import</span><strong>{healthAge == null ? "—" : formatNumber(healthAge)}</strong></div>
-          <div><span>Resting heart rate</span><strong>{latestRhr ? formatNumber(latestRhr.resting_hr, 0) + " bpm" : "—"}</strong></div>
-          <div><span>HRV (SDNN)</span><strong>{latestHrv ? formatNumber(latestHrv.hrv_sdnn, 0) + " ms" : "—"}</strong></div>
-        </div>
-        {isStale ? <div className="ad-footnote">These readings are historical. The dashboard will not label them as today's readiness, recovery, or fitness.</div> : null}
-        {!health.length ? <div className="ad-footnote">No Apple Health daily records are currently available.</div> : null}
-      </Panel>
-    </div>
-  );
-}
-
-export default function AnalyticsDashboard() {
-  const [activeTab, setActiveTab] = useState("overview");
-  const [range, setRange] = useState("90d");
-  const [rawSessions, setRawSessions] = useState([]);
-  const [landmarks, setLandmarks] = useState([]);
-  const [bodyComp, setBodyComp] = useState([]);
-  const [healthDaily, setHealthDaily] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState("");
-
-  useEffect(function() {
-    let active = true;
-    async function loadAnalytics() {
-      try {
-        const results = await Promise.all([
-          supabase.from("sessions")
-            .select("*, sets(*, exercises(name, muscle_group, cable_ratio))")
-            .order("date", { ascending: false })
-            .limit(1000),
-          supabase.from("volume_landmarks").select("*"),
-          supabase.from("body_comp").select("*").order("date", { ascending: true }).limit(1000),
-          supabase.from("health_daily").select("*").order("date", { ascending: true }).limit(1500)
-        ]);
-        if (!active) return;
-        const sessionResult = results[0];
-        const landmarkResult = results[1];
-        const bodyResult = results[2];
-        const healthResult = results[3];
-        if (sessionResult.error) throw sessionResult.error;
-        setRawSessions(sessionResult.data || []);
-        setLandmarks(landmarkResult.error ? [] : landmarkResult.data || []);
-        setBodyComp(bodyResult.error ? [] : bodyResult.data || []);
-        setHealthDaily(healthResult.error ? [] : healthResult.data || []);
-        const optionalErrors = [landmarkResult.error, bodyResult.error, healthResult.error].filter(Boolean);
-        if (optionalErrors.length) {
-          setLoadError("Some optional analytics sources could not be loaded. Training history is still available.");
-        }
-      } catch (error) {
-        if (!active) return;
-        setLoadError(error && error.message ? error.message : "Analytics data could not be loaded.");
-      } finally {
-        if (active) setLoading(false);
-      }
-    }
-    loadAnalytics();
-    return function() { active = false; };
-  }, []);
-
-  const allSessions = useMemo(function() { return enrichSessions(rawSessions); }, [rawSessions]);
-  const rangeStart = getRangeStart(range);
-  const rangeSessions = useMemo(function() {
-    return allSessions.filter(function(session) { return session.date >= rangeStart; });
-  }, [allSessions, rangeStart]);
-  const exerciseStats = useMemo(function() {
-    const map = {};
-    getSetsInSessions(rangeSessions).forEach(function(set) {
-      if (!map[set.exerciseName]) {
-        map[set.exerciseName] = { name: set.exerciseName, sessionsSeen: {}, historyBySession: {}, bestE1rm: 0, heaviestWeight: 0, bestReps: 0, sets: 0, lastDate: set.date };
-      }
-      const item = map[set.exerciseName];
-      item.sets += 1;
-      item.sessionsSeen[set.sessionId] = true;
-      item.lastDate = item.lastDate < set.date ? set.date : item.lastDate;
-      item.heaviestWeight = Math.max(item.heaviestWeight, set.weight || 0);
-      item.bestReps = Math.max(item.bestReps, set.reps || 0);
-      const e1rm = getE1rm(set);
-      if (e1rm != null) {
-        item.bestE1rm = Math.max(item.bestE1rm, e1rm);
-        const historyKey = set.sessionId;
-        if (!item.historyBySession[historyKey]) {
-          item.historyBySession[historyKey] = { date: set.date, bestE1rm: 0 };
-        }
-        item.historyBySession[historyKey].bestE1rm = Math.max(item.historyBySession[historyKey].bestE1rm, e1rm);
-      }
-    });
-    return Object.keys(map).map(function(name) {
-      const item = map[name];
-      const history = Object.keys(item.historyBySession).map(function(key) { return item.historyBySession[key]; }).sort(function(a, b) { return a.date.localeCompare(b.date); });
-      return {
-        name: name,
-        sessions: Object.keys(item.sessionsSeen).length,
-        sets: item.sets,
-        bestE1rm: item.bestE1rm,
-        heaviestWeight: item.heaviestWeight,
-        bestReps: item.bestReps,
-        lastDate: item.lastDate,
-        latestE1rm: history.length ? history[history.length - 1].bestE1rm : null,
-        history: history
-      };
-    }).sort(function(a, b) {
-      if (b.sessions !== a.sessions) return b.sessions - a.sessions;
-      return b.sets - a.sets;
-    });
-  }, [rangeSessions]);
-
-  const allTimeSummary = useMemo(function() {
-    const totalMinutes = allSessions.reduce(function(total, session) { return total + (session.durationMinutes || 0); }, 0);
-    const allSets = getSetsInSessions(allSessions);
-    const totalReps = allSessions.reduce(function(total, session) { return total + session.reps; }, 0);
-    const durationCount = allSessions.filter(function(session) { return session.durationMinutes != null; }).length;
-    return {
-      sessions: allSessions.length,
-      sets: allSets.length,
-      reps: totalReps,
-      minutes: totalMinutes,
-      durationCount: durationCount,
-      firstDate: allSessions.length ? allSessions[0].date : null,
-      lastDate: allSessions.length ? allSessions[allSessions.length - 1].date : null
-    };
-  }, [allSessions]);
-
-  return (
-    <div className="analytics-dashboard">
-      <div className="ad-topline">
-        <div>
-          <div className="ad-brand-kicker">TRAINING HUB <span> / </span> ANALYTICS</div>
-          <h1>Performance lab</h1>
-          <p>Measure the work. Understand the trend. Keep building.</p>
-        </div>
-        <div className="ad-refresh-mark"><span className={loading ? "is-loading" : ""} />{loading ? "Syncing" : "Records loaded"}</div>
-      </div>
-
-      <div className="ad-toolbar">
-        <div className="ad-tabs" role="tablist" aria-label="Analytics sections">
-          {TABS.map(function(tab) {
-            return (
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === tab.id}
-                className={activeTab === tab.id ? "is-active" : ""}
-                key={tab.id}
-                onClick={function() { setActiveTab(tab.id); }}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
-        <div className="ad-range" aria-label="Date range">
-          {RANGE_OPTIONS.map(function(option) {
-            return (
-              <button
-                type="button"
-                className={range === option.id ? "is-active" : ""}
-                key={option.id}
-                onClick={function() { setRange(option.id); }}
-              >
-                {option.label}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {loadError ? <div className="ad-error-banner">{loadError}</div> : null}
-      {loading ? (
-        <div className="ad-loading"><span /><strong>Loading your training history</strong><p>Reading completed sessions and saved metrics.</p></div>
-      ) : (
-        <>
-          {activeTab === "overview" ? <OverviewView sessions={rangeSessions} allSessions={allSessions} landmarks={landmarks} exerciseStats={exerciseStats} range={range} /> : null}
-          {activeTab === "strength" ? <StrengthView exerciseStats={exerciseStats} /> : null}
-          {activeTab === "volume" ? <VolumeView allSessions={allSessions} rangeSessions={rangeSessions} landmarks={landmarks} /> : null}
-          {activeTab === "longevity" ? <LongevityView allSessions={allSessions} summary={allTimeSummary} /> : null}
-          {activeTab === "body" ? <BodyHealthView bodyComp={bodyComp} healthDaily={healthDaily} /> : null}
-        </>
-      )}
-      <div className="ad-data-foot">
-        <span>READ-ONLY ANALYTICS</span>
-        <span>{allTimeSummary.sessions ? allTimeSummary.sessions + " completed sessions in history" : "No completed training history"}</span>
-      </div>
-    </div>
-  );
-}
