@@ -409,8 +409,9 @@ function ActivityCalendar(props) {
     const week = [];
     for (let day = 0; day < 7; day += 1) {
       const key = toLocalDateString(cursor);
-      const count = activity[key] || 0;
-      week.push({ date: key, count: count });
+      const future = cursor > end;
+      const count = future ? 0 : (activity[key] || 0);
+      week.push({ date: key, count: count, future: future });
       cursor.setDate(cursor.getDate() + 1);
     }
     weeks.push(week);
@@ -426,8 +427,8 @@ function ActivityCalendar(props) {
                 return (
                   <div
                     key={day.date}
-                    className={"ad-calendar-day " + (day.count ? "is-active level-" + Math.min(day.count, 3) : "")}
-                    title={formatDate(day.date) + ": " + day.count + " completed workout" + (day.count === 1 ? "" : "s")}
+                    className={"ad-calendar-day " + (day.count ? "is-active level-" + Math.min(day.count, 3) : "") + (day.future ? " is-future" : "")}
+                    title={day.future ? undefined : formatDate(day.date) + ": " + day.count + " completed workout" + (day.count === 1 ? "" : "s")}
                   />
                 );
               })}
@@ -543,7 +544,7 @@ function StrengthView(props) {
   const history = selected ? selected.history : [];
   const latest = history.length ? history[history.length - 1] : null;
   const first = history.length ? history[0] : null;
-  const change = first && latest && first.bestE1rm > 0 ? (latest.bestE1rm / first.bestE1rm - 1) * 100 : null;
+  const change = history.length > 1 && first && latest && first.bestE1rm > 0 ? (latest.bestE1rm / first.bestE1rm - 1) * 100 : null;
   const personalRecords = stats
     .filter(function(item) { return item.bestE1rm > 0; })
     .slice()
@@ -659,7 +660,7 @@ function VolumeView(props) {
           <div className="ad-footnote">Reference labels show MEV / MAV / MRV. Empty or low-volume groups are retained so gaps are visible.</div>
         </Panel>
       )}
-      <Panel title="Weekly training volume" subtitle="Total logged sets across the last eight calendar weeks">
+      <Panel title="Weekly training volume" subtitle="Total logged sets across recent active training weeks">
         {weeks.length ? (
           <div className="ad-week-bars">
             {weeks.map(function(week) {
