@@ -17,7 +17,8 @@ const TABS = [
   { id: "body", label: "Body & health" }
 ];
 
-const MUSCLE_LABELS = {\n  front_delts: "Front delts",
+const MUSCLE_LABELS = {
+  front_delts: "Front delts",
   abs: "Abs",
   biceps: "Biceps",
   calves: "Calves",
