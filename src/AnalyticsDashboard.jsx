@@ -910,6 +910,7 @@ export default function AnalyticsDashboard() {
         heaviestWeight: item.heaviestWeight,
         bestReps: item.bestReps,
         lastDate: item.lastDate,
+        latestE1rm: history.length ? history[history.length - 1].bestE1rm : null,
         history: history
       };
     }).sort(function(a, b) {
