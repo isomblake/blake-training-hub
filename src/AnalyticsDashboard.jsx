@@ -549,7 +549,7 @@ function OverviewView(props) {
           </div>
         </Panel>
 
-        <Panel title="Volume by muscle" subtitle="Average weekly primary-muscle sets · last 28 days" action={<span className="ad-text-link">Volume detail →</span>}>
+        <Panel title="Volume by muscle" subtitle="Average weekly primary-muscle sets · last 28 days" action={<button type="button" className="ad-text-link ad-detail-button" onClick={function() { props.onNavigate("volume"); }}>Volume detail →</button>}>
           {muscleRows.length ? (
             <div className="ad-bars-list">
               {muscleRows.map(function(row) {
@@ -560,7 +560,7 @@ function OverviewView(props) {
           <div className="ad-footnote">Primary muscles receive 1.0 set credit; one meaningful secondary receives 0.5. This is a practical estimate, not a precise physiological measurement. The database does not identify warm-up sets, so logged sets with reps are included.</div>
         </Panel>
 
-        <Panel title="Strength at a glance" subtitle="Most frequently trained exercises in this period" action={<span className="ad-text-link">Strength detail →</span>}>
+        <Panel title="Strength at a glance" subtitle="Most frequently trained exercises in this period" action={<button type="button" className="ad-text-link ad-detail-button" onClick={function() { props.onNavigate("strength"); }}>Strength detail →</button>}>
           {recentExercises.length ? (
             <div className="ad-list">
               {recentExercises.map(function(item) {
@@ -1101,7 +1101,7 @@ export default function AnalyticsDashboard() {
         <div className="ad-loading"><span /><strong>Loading your training history</strong><p>Reading completed sessions and saved metrics.</p></div>
       ) : (
         <>
-          {activeTab === "overview" ? <OverviewView sessions={rangeSessions} allSessions={allSessions} landmarks={landmarks} exerciseStats={exerciseStats} range={range} /> : null}
+          {activeTab === "overview" ? <OverviewView sessions={rangeSessions} allSessions={allSessions} landmarks={landmarks} exerciseStats={exerciseStats} range={range} onNavigate={setActiveTab} /> : null}
           {activeTab === "strength" ? <StrengthView eraExerciseStats={eraExerciseStats} /> : null}
           {activeTab === "volume" ? <VolumeView allSessions={allSessions} rangeSessions={rangeSessions} landmarks={landmarks} /> : null}
           {activeTab === "longevity" ? <LongevityView allSessions={allSessions} summary={allTimeSummary} /> : null}
