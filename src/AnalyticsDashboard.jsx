@@ -678,6 +678,10 @@ function VolumeView(props) {
         <div className="ad-volume-note-mark">i</div>
         <p>These comparisons use your saved MEV, MAV, and MRV landmarks. They are planning references, not fixed biological limits. Counts use 1.0 primary credit and at most one 0.5 secondary credit.</p>
       </div>
+      <div className="ad-volume-note">
+        <div className="ad-volume-note-mark">i</div>
+        <p><strong>Knee injury context:</strong> You reported injury-related skipped and modified knee-loading exercises. Those adaptations are not treated as missed workouts. Volume reflects logged completed sets only, so reduced quad/knee-loading volume during recovery should not be interpreted as a normal training-volume target or a lack of consistency. This context is user-provided and is not a diagnosis or a database injury tag.</p>
+      </div>
       {!volumes.length ? <EmptyState title="No volume data yet" /> : (
         <Panel title="Weekly sets by muscle" subtitle="Estimated effective sets per week across the last 28 days">
           <div className="ad-volume-legend"><span><i className="ad-dot ad-dot-mev" /> MEV</span><span><i className="ad-dot ad-dot-mav" /> MAV</span><span><i className="ad-dot ad-dot-mrv" /> MRV</span></div>
@@ -783,7 +787,7 @@ function LongevityView(props) {
         <MetricCard label="Average workout" value={formatDuration(avgMinutes)} detail="Recorded duration" accent="var(--ad-amber)" />
       </div>
       <div className="ad-content-grid">
-        <Panel title="Consistency over time" subtitle="A training week counts when at least one completed session is recorded">
+        <Panel title="Consistency over time" subtitle="A training week counts when at least one completed session is recorded"><div className="ad-volume-note"><div className="ad-volume-note-mark">i</div><p><strong>Consistency context:</strong> injury-related exercise modifications and skips you reported for the knee are treated as adaptations within a workout—not missed workouts. This dashboard tracks completed sessions; it does not judge you for exercises appropriately omitted during injury recovery.</p></div>
           <div className="ad-consistency-stats">
             <div><strong>{formatNumber(activeWeeks)}</strong><span>Active weeks</span></div>
             <div><strong>{formatNumber(streak)}</strong><span>Best weekly streak</span></div>
