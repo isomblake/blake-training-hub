@@ -589,9 +589,17 @@ function OverviewView(props) {
 function StrengthView(props) {
   const stats = props.eraExerciseStats || [];
   const muscleOrder = ["Chest", "Back", "Shoulders", "Biceps", "Triceps", "Quads", "Hamstrings", "Glutes", "Calves", "Core", "Other"];
-  function getExerciseCategory(name) {
+  function getExerciseCategory(name, muscleGroup) {
+    const group = String(muscleGroup || "").trim().toLowerCase().replace(/[\\s-]+/g, "_");
+    const groupMap = {
+      chest: "Chest", lats: "Back", upper_back: "Back",
+      front_delts: "Shoulders", side_delts: "Shoulders", rear_delts: "Shoulders",
+      biceps: "Biceps", triceps: "Triceps", quads: "Quads",
+      hamstrings: "Hamstrings", glutes: "Glutes", calves: "Calves", abs: "Core"
+    };
+    if (groupMap[group]) return groupMap[group];
     const n = String(name || "").toLowerCase();
-    if (/bench|chest press|chest fly|chest crossover|chest cross|chest.*fly|fly \(/.test(n)) return "Chest";
+    if (/bench|incline press|chest press|chest fly|chest crossover|chest cross|chest.*fly|fly \\(/.test(n)) return "Chest";
     if (/pulldown|chin.?up|row/.test(n)) return "Back";
     if (/lateral raise|upright row|rear delt|face pull|facepull|front raise|shoulder press|barbell press|push press|landmine.*press|press.*landmine/.test(n)) return "Shoulders";
     if (/curl/.test(n)) return "Biceps";
@@ -604,7 +612,7 @@ function StrengthView(props) {
     return "Other";
   }
   const orderedStats = stats.slice().sort(function(a, b) {
-    const ca = getExerciseCategory(a.name), cb = getExerciseCategory(b.name);
+    const ca = getExerciseCategory(a.name, a.muscleGroup), cb = getExerciseCategory(b.name, b.muscleGroup);
     const group = muscleOrder.indexOf(ca) - muscleOrder.indexOf(cb);
     if (group !== 0) return group;
     const name = a.name.localeCompare(b.name);
@@ -634,7 +642,7 @@ function StrengthView(props) {
           <Panel title="Exercise explorer" subtitle="Choose a movement and training era to inspect progression" className="ad-explorer">
             <div className="ad-select-wrap">
               <select value={selectedKey} onChange={function(event) { setSelectedKey(event.target.value); }} aria-label="Choose exercise and training era">
-                {orderedStats.map(function(item) { return <option key={item.key} value={item.key}>{getExerciseCategory(item.name)} · {item.name} — {item.era}</option>; })}
+                {orderedStats.map(function(item) { return <option key={item.key} value={item.key}>{getExerciseCategory(item.name, item.muscleGroup)} · {item.name} — {item.era}</option>; })}
               </select>
               <span>⌄</span>
             </div>
@@ -964,7 +972,7 @@ export default function AnalyticsDashboard() {
     const map = {};
     getSetsInSessions(rangeSessions).forEach(function(set) {
       if (!map[set.exerciseName]) {
-        map[set.exerciseName] = { name: set.exerciseName, sessionsSeen: {}, historyBySession: {}, bestE1rm: 0, heaviestWeight: 0, bestReps: 0, sets: 0, lastDate: set.date };
+        map[set.exerciseName] = { name: set.exerciseName, muscleGroup: set.muscleGroup || "", sessionsSeen: {}, historyBySession: {}, bestE1rm: 0, heaviestWeight: 0, bestReps: 0, sets: 0, lastDate: set.date };
       }
       const item = map[set.exerciseName];
       item.sets += 1;
@@ -1007,7 +1015,7 @@ export default function AnalyticsDashboard() {
     getSetsInSessions(rangeSessions).forEach(function(set) {
       const era = set.date < "2026-04-06" ? "Force USA Era" : "RP Era";
       const key = set.exerciseName + "::" + era;
-      if (!map[key]) map[key] = { key: key, name: set.exerciseName, era: era, sessionsSeen: {}, historyBySession: {}, bestE1rm: 0, heaviestEffectiveLoad: 0, bestReps: 0, sets: 0, lastDate: set.date };
+      if (!map[key]) map[key] = { key: key, name: set.exerciseName, muscleGroup: set.muscleGroup || "", era: era, sessionsSeen: {}, historyBySession: {}, bestE1rm: 0, heaviestEffectiveLoad: 0, bestReps: 0, sets: 0, lastDate: set.date };
       const item = map[key];
       item.sets += 1;
       item.sessionsSeen[set.sessionId] = true;
