@@ -549,7 +549,7 @@ function StrengthView(props) {
   const personalRecords = stats
     .filter(function(item) { return item.bestE1rm > 0; })
     .slice()
-    .sort(function(a, b) { return b.bestE1rm - a.bestE1rm; })
+    .sort(function(a, b) { return b.lastDate.localeCompare(a.lastDate); })
     .slice(0, 5);
 
   return (
@@ -585,12 +585,12 @@ function StrengthView(props) {
             ) : null}
           </Panel>
 
-          <Panel title="Personal records" subtitle="Best estimated performance by exercise">
+          <Panel title="Recent exercise records" subtitle="Best estimate within each movement · not ranked across exercises">
             <div className="ad-list">
-              {personalRecords.map(function(item, index) {
+              {personalRecords.map(function(item) {
                 return (
                   <button type="button" className="ad-record-row" key={item.name} onClick={function() { setSelectedName(item.name); }}>
-                    <span className="ad-record-rank">{String(index + 1).padStart(2, "0")}</span>
+                    <span className="ad-record-rank">PR</span>
                     <span className="ad-list-main"><strong>{item.name}</strong><span>{item.sessions} sessions · last trained {formatDate(item.lastDate, { month: "short", day: "numeric" })}</span></span>
                     <strong className="ad-record-value">{formatNumber(item.bestE1rm, 1)} lb</strong>
                     <span className="ad-chevron">›</span>
@@ -691,7 +691,8 @@ function LongevityView(props) {
   const progress = Math.min(100, totalMinutes / 60 / nextMilestone * 100);
   const firstDate = sessions.length ? sessions[0].date : null;
   const lastDate = sessions.length ? sessions[sessions.length - 1].date : null;
-  const avgMinutes = sessions.length ? totalMinutes / sessions.filter(function(session) { return session.durationMinutes != null; }).length : 0;
+  const sessionsWithDuration = sessions.filter(function(session) { return session.durationMinutes != null; }).length;
+  const avgMinutes = sessionsWithDuration ? totalMinutes / sessionsWithDuration : 0;
 
   return (
     <div className="ad-view">
@@ -931,7 +932,7 @@ export default function AnalyticsDashboard() {
           <h1>Performance lab</h1>
           <p>Measure the work. Understand the trend. Keep building.</p>
         </div>
-        <div className="ad-refresh-mark"><span className={loading ? "is-loading" : ""} />{loading ? "Syncing" : "Live records"}</div>
+        <div className="ad-refresh-mark"><span className={loading ? "is-loading" : ""} />{loading ? "Syncing" : "Records loaded"}</div>
       </div>
 
       <div className="ad-toolbar">
