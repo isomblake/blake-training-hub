@@ -614,6 +614,10 @@
   min-width: 0;
 }
 
+.ad-calendar-day.is-future {
+  opacity: .16;
+}
+
 .ad-calendar-day.is-active.level-1 {
   background: rgba(83,216,210,.4);
 }
