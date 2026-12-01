@@ -17,7 +17,7 @@ const TABS = [
   { id: "body", label: "Body & health" }
 ];
 
-const MUSCLE_LABELS = {
+const MUSCLE_LABELS = {\n  front_delts: "Front delts",
   abs: "Abs",
   biceps: "Biceps",
   calves: "Calves",
@@ -240,22 +240,73 @@ function getMonthlyRows(sessions, count) {
   });
 }
 
+function getExerciseMuscleCredits(set) {
+  const name = String(set.exerciseName || "").toLowerCase();
+  const primaryFallback = normalizeMuscle(set.muscleGroup);
+  let primary = primaryFallback;
+  let secondary = "";
+
+  if (/lateral raise|upright row/.test(name)) {
+    primary = "side_delts";
+  } else if (/rear delt|face pull|facepull/.test(name)) {
+    primary = "rear_delts";
+  } else if (/pulldown|chin.?up/.test(name)) {
+    primary = "lats";
+    secondary = "upper_back";
+  } else if (/row/.test(name)) {
+    primary = "upper_back";
+    secondary = "lats";
+  } else if (/bench|chest press|chest fly|chest crossover|chest cross|chest.*fly|fly \(/.test(name)) {
+    primary = "chest";
+    if (/bench|press/.test(name)) secondary = "triceps";
+  } else if (/front raise/.test(name)) {
+    primary = "front_delts";
+  } else if (/shoulder press|barbell press|push press|landmine.*press|press.*landmine/.test(name)) {
+    primary = "front_delts";
+    secondary = "side_delts";
+  } else if (/front squat|back squat|hack squat|goblet squat|cossack squat|sumo squat|split squat|bulgarian|reverse lunge|\blunge\b|single leg squat|leg extension|thruster/.test(name)) {
+    primary = "quads";
+    secondary = "glutes";
+  } else if (/hip thrust|glute kickback|glute pull through/.test(name)) {
+    primary = "glutes";
+    if (/pull through/.test(name)) secondary = "hamstrings";
+  } else if (/rdl|romanian deadlift|stiff.?leg deadlift|good morning|leg curl|deadlift/.test(name)) {
+    primary = "hamstrings";
+    secondary = "glutes";
+  } else if (/curl/.test(name)) {
+    primary = "biceps";
+    if (/hammer/.test(name)) secondary = "forearms";
+  } else if (/tricep|pushdown|dip/.test(name)) {
+    primary = "triceps";
+  } else if (/calf raise/.test(name)) {
+    primary = "calves";
+  } else if (/crunch|knee raise|leg raise|plank|pallof/.test(name)) {
+    primary = "abs";
+  }
+  if (!primary) return [];
+  return secondary && secondary !== primary ? [{ muscle: primary, credit: 1 }, { muscle: secondary, credit: 0.5 }] : [{ muscle: primary, credit: 1 }];
+}
+
 function getMuscleVolumes(sessions, landmarks) {
   const cutoff = dateOffset(27);
   const map = {};
   sessions.forEach(function(session) {
     if (session.date < cutoff) return;
     session.sets.forEach(function(set) {
-      if (!set.muscleGroup || set.reps <= 0) return;
-      if (!map[set.muscleGroup]) map[set.muscleGroup] = { muscle: set.muscleGroup, sets: 0, sessions: {} };
-      map[set.muscleGroup].sets += 1;
-      map[set.muscleGroup].sessions[session.id] = true;
+      if (set.reps <= 0) return;
+      getExerciseMuscleCredits(set).forEach(function(credit) {
+        if (!map[credit.muscle]) map[credit.muscle] = { muscle: credit.muscle, sets: 0, primarySets: 0, secondarySets: 0, sessions: {} };
+        map[credit.muscle].sets += credit.credit;
+        if (credit.credit === 1) map[credit.muscle].primarySets += 1;
+        else map[credit.muscle].secondarySets += 0.5;
+        map[credit.muscle].sessions[session.id] = true;
+      });
     });
   });
   (landmarks || []).forEach(function(item) {
     const key = normalizeMuscle(item.muscle_group);
     if (!key) return;
-    if (!map[key]) map[key] = { muscle: key, sets: 0, sessions: {} };
+    if (!map[key]) map[key] = { muscle: key, sets: 0, primarySets: 0, secondarySets: 0, sessions: {} };
   });
   return Object.keys(map).map(function(key) {
     const item = map[key];
@@ -275,6 +326,8 @@ function getMuscleVolumes(sessions, landmarks) {
       muscle: key,
       label: muscleLabel(key),
       sets28: item.sets,
+      primarySets28: item.primarySets,
+      secondarySets28: item.secondarySets,
       setsPerWeek: setsPerWeek,
       frequency28: Object.keys(item.sessions).length,
       mev: mev,
@@ -503,7 +556,7 @@ function OverviewView(props) {
               })}
             </div>
           ) : <EmptyState copy="Muscle-group labels will appear when completed sets are mapped to an exercise." />}
-          <div className="ad-footnote">Primary muscle only. Secondary-muscle credit is not inferred from incomplete labels.</div>
+          <div className="ad-footnote">Primary muscles receive 1.0 set credit; one meaningful secondary receives 0.5. This is a practical estimate, not a precise physiological measurement. The database does not identify warm-up sets, so logged sets with reps are included.</div>
         </Panel>
 
         <Panel title="Strength at a glance" subtitle="Most frequently trained exercises in this period" action={<span className="ad-text-link">Strength detail →</span>}>
@@ -622,10 +675,10 @@ function VolumeView(props) {
       </div>
       <div className="ad-volume-note">
         <div className="ad-volume-note-mark">i</div>
-        <p>These comparisons use your saved MEV, MAV, and MRV landmarks. They are planning references, not fixed biological limits. Counts are direct primary-muscle sets only.</p>
+        <p>These comparisons use your saved MEV, MAV, and MRV landmarks. They are planning references, not fixed biological limits. Counts use 1.0 primary credit and at most one 0.5 secondary credit.</p>
       </div>
       {!volumes.length ? <EmptyState title="No volume data yet" /> : (
-        <Panel title="Weekly sets by muscle" subtitle="Average sets per week across the last 28 days">
+        <Panel title="Weekly sets by muscle" subtitle="Estimated effective sets per week across the last 28 days">
           <div className="ad-volume-legend"><span><i className="ad-dot ad-dot-mev" /> MEV</span><span><i className="ad-dot ad-dot-mav" /> MAV</span><span><i className="ad-dot ad-dot-mrv" /> MRV</span></div>
           <div className="ad-volume-list">
             {volumes.map(function(item) {
