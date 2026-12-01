@@ -720,9 +720,9 @@ function LongevityView(props) {
         </div>
       </div>
       <div className="ad-metric-grid ad-lifetime-grid">
-        <MetricCard label="Workouts completed" value={formatNumber(sessions.length)} detail="Lifetime total" accent="var(--ad-cyan)" />
-        <MetricCard label="Total logged sets" value={formatNumber(sets.length)} detail="Completed sessions only" accent="var(--ad-violet)" />
-        <MetricCard label="Total repetitions" value={formatNumber(totalReps)} detail="Across all logged sets" accent="var(--ad-lime)" />
+        <MetricCard label="Workouts completed" value={formatNumber(sessions.length)} detail="All-time in this app" accent="var(--ad-cyan)" />
+        <MetricCard label="Total logged sets" value={formatNumber(sets.length)} detail="All-time in this app" accent="var(--ad-violet)" />
+        <MetricCard label="Total repetitions" value={formatNumber(totalReps)} detail="All-time in this app" accent="var(--ad-lime)" />
         <MetricCard label="Average workout" value={formatDuration(avgMinutes)} detail="Recorded duration" accent="var(--ad-amber)" />
       </div>
       <div className="ad-content-grid">
