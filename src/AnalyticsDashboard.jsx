@@ -599,7 +599,7 @@ function StrengthView(props) {
     };
     if (groupMap[group]) return groupMap[group];
     const n = String(name || "").toLowerCase();
-    if (/bench|incline press|chest press|chest fly|chest crossover|chest cross|chest.*fly|fly \\(/.test(n)) return "Chest";
+    if (/bench|incline press|chest press|chest fly|chest crossover|chest cross|chest.*fly/.test(n)) return "Chest";
     if (/pulldown|chin.?up|row/.test(n)) return "Back";
     if (/lateral raise|upright row|rear delt|face pull|facepull|front raise|shoulder press|barbell press|push press|landmine.*press|press.*landmine/.test(n)) return "Shoulders";
     if (/curl/.test(n)) return "Biceps";
