@@ -607,6 +607,9 @@ function VolumeView(props) {
   const volumes = getMuscleVolumes(props.allSessions, props.landmarks);
   const maximum = Math.max(1, ...volumes.map(function(item) { return item.mrv || item.setsPerWeek; }));
   const weeks = getWeeklySetMap(props.rangeSessions).slice(-8);
+  const allSets = getSetsInSessions(props.allSessions);
+  const rirSets = allSets.filter(function(set) { return set.rir != null; }).length;
+  const rirCoverage = allSets.length ? rirSets / allSets.length * 100 : 0;
   const maxWeekly = Math.max(1, ...weeks.map(function(item) { return item.sets; }));
   return (
     <div className="ad-view">
@@ -670,6 +673,14 @@ function VolumeView(props) {
             })}
           </div>
         ) : <EmptyState copy="Weekly totals appear after completed sessions." />}
+      </Panel>
+      <Panel title="Effort tracking" subtitle="Actual set-level RIR data coverage">
+        <div className="ad-effort-summary">
+          <strong>{formatNumber(rirSets)}<small> / {formatNumber(allSets.length)} sets</small></strong>
+          <span>{rirCoverage.toFixed(0)}% of completed sets have an RIR tag</span>
+        </div>
+        <div className="ad-effort-track"><div style={{ width: rirCoverage + "%" }} /></div>
+        <div className="ad-footnote">Session-level RIR is a planned target, not a substitute for actual set effort. No RPE values are currently recorded. The dashboard does not label every logged set a hard set or infer effort where it was not saved.</div>
       </Panel>
     </div>
   );
