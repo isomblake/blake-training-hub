@@ -730,13 +730,13 @@ function VolumeView(props) {
           </div>
         ) : <EmptyState copy="Weekly totals appear after completed sessions." />}
       </Panel>
-      <Panel title="Effort tracking" subtitle="Actual set-level RIR data coverage">
+      <Panel title="Effort tracking" subtitle="Final-set RIR observations by exercise">
         <div className="ad-effort-summary">
-          <strong>{formatNumber(rirSets)}<small> / {formatNumber(allSets.length)} sets</small></strong>
-          <span>{rirCoverage.toFixed(0)}% of completed sets have an RIR tag</span>
+          <strong>{formatNumber(rirSets)}<small> / {formatNumber(Object.keys(exerciseInstances).length)} exercises</small></strong>
+          <span>{rirCoverage.toFixed(0)}% exercise-level coverage{averageRir != null ? " · average " + averageRir.toFixed(1) + " RIR" : ""}</span>
         </div>
         <div className="ad-effort-track"><div style={{ width: rirCoverage + "%" }} /></div>
-        <div className="ad-footnote">Session-level RIR is a planned target, not a substitute for actual set effort. No RPE values are currently recorded. RIR is recorded on the final set of an exercise. Coverage and average RIR therefore use exercise-level observations, not individual-set denominators. The dashboard does not infer effort where it was not saved.</div>
+        <div className="ad-footnote">Session-level RIR is a planned target, not a substitute for actual set effort. No RPE values are currently recorded. RIR is recorded on the final set of an exercise. Coverage and average RIR use exercise-level observations, not individual-set denominators. The dashboard does not infer effort where it was not saved.</div>
       </Panel>
     </div>
   );
