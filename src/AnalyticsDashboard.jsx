@@ -549,7 +549,7 @@ function OverviewView(props) {
           </div>
         </Panel>
 
-        <Panel title="Volume by muscle" subtitle="Average weekly primary-muscle sets · last 28 days" action={<button type="button" className="ad-text-link ad-detail-button" onClick={function() { props.onNavigate("volume"); }}>Volume detail →</button>}>
+        <Panel title="Volume by muscle" subtitle="Average weekly effective sets · last 28 days" action={<button type="button" className="ad-text-link ad-detail-button" onClick={function() { props.onNavigate("volume"); }}>Volume detail →</button>}>
           {muscleRows.length ? (
             <div className="ad-bars-list">
               {muscleRows.map(function(row) {
@@ -651,7 +651,7 @@ function StrengthView(props) {
             {selected ? (
               <>
                 <div className="ad-lift-header">
-                  <div><span className="ad-eyebrow">{selected.era.toUpperCase()} · BEST ESTIMATED PERFORMANCE</span><div className="ad-lift-number">{formatNumber(selected.bestE1rm, 1)}<small> lb</small></div><span className="ad-muted-note">Estimated 1RM · effective load scale</span></div>
+                  <div><span className="ad-eyebrow">{selected.era.toUpperCase()} · BEST ESTIMATED PERFORMANCE</span><div className="ad-lift-number">{selected.bestE1rm > 0 ? <>{formatNumber(selected.bestE1rm, 1)}<small> lb</small></> : "—"}</div><span className="ad-muted-note">{selected.bestE1rm > 0 ? "Estimated 1RM · effective load scale" : "No qualifying 3–10 rep sets recorded"}</span></div>
                   <div className={"ad-change-pill " + (change == null ? "" : change >= 0 ? "is-positive" : "is-negative")}>{change == null ? "Insufficient trend" : (change >= 0 ? "+" : "") + change.toFixed(1) + "%"}<span>earliest → latest within era</span></div>
                 </div>
                 <div className="ad-lift-metrics">
@@ -659,8 +659,8 @@ function StrengthView(props) {
                   <div><span>Best rep set</span><strong>{formatNumber(selected.bestReps)} reps</strong></div>
                   <div><span>Sessions logged</span><strong>{formatNumber(selected.sessions)}</strong></div>
                 </div>
-                <div className="ad-chart-heading"><strong>Estimated 1RM trend</strong><span>{history.length} recorded sessions · {selected.era}</span></div>
-                <LineChart items={history.map(function(item) { return { date: item.date, value: item.bestE1rm }; })} color="var(--ad-cyan)" label="Estimated one rep max trend" digits={1} />
+                <div className="ad-chart-heading"><strong>Estimated 1RM trend</strong><span>{history.length} qualifying sessions · {selected.era}</span></div>
+                {history.length ? <LineChart items={history.map(function(item) { return { date: item.date, value: item.bestE1rm }; })} color="var(--ad-cyan)" label="Estimated one rep max trend" digits={1} /> : <EmptyState title="No qualifying 1RM data" copy="This exercise has training history, but no recorded sets in the 3–10 rep range. A set in that range is needed for an estimated 1RM." />}
                 <div className="ad-footnote">Training eras are reconstructed from dates: Force USA before Apr 6, 2026; RP Era from Apr 6, 2026 onward, based on the start of Meso 0. This is an analytical label, not native session metadata. Compare trends within the same exercise and era; e1RM is estimated, uses 3–10 rep sets, and cable loads are adjusted for the 2:1 system.</div>
               </>
             ) : null}
