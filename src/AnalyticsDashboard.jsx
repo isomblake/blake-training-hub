@@ -1083,19 +1083,22 @@ export default function AnalyticsDashboard() {
             );
           })}
         </div>
-        <div className="ad-range" aria-label="Date range">
-          {RANGE_OPTIONS.map(function(option) {
-            return (
-              <button
-                type="button"
-                className={range === option.id ? "is-active" : ""}
-                key={option.id}
-                onClick={function() { setRange(option.id); }}
-              >
-                {option.label}
-              </button>
-            );
-          })}
+        <div className="ad-range-wrap">
+          <div className="ad-range" aria-label="Date range">
+            {RANGE_OPTIONS.map(function(option) {
+              return (
+                <button
+                  type="button"
+                  className={range === option.id ? "is-active" : ""}
+                  key={option.id}
+                  onClick={function() { setRange(option.id); }}
+                >
+                  {option.label}
+                </button>
+              );
+            })}
+          </div>
+          <div className="ad-range-caption">Range applies to Overview &amp; Strength and the Volume weekly chart. Muscle totals use a rolling 28 days; Longevity is all-time; Body &amp; Health shows all imported records.</div>
         </div>
       </div>
 
