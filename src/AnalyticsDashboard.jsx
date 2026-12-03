@@ -257,6 +257,8 @@ function getExerciseMuscleCredits(set) {
   } else if (/row/.test(name)) {
     primary = "upper_back";
     secondary = "lats";
+  } else if (/bench dips?/.test(name)) {
+    primary = "triceps";
   } else if (/bench|chest press|chest fly|chest crossover|chest cross|chest.*fly|fly \(/.test(name)) {
     primary = "chest";
     if (/bench|press/.test(name)) secondary = "triceps";
