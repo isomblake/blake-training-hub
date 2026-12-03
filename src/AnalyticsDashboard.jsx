@@ -713,7 +713,7 @@ function VolumeView(props) {
       </div>
       <div className="ad-volume-note">
         <div className="ad-volume-note-mark">i</div>
-        <p>These comparisons use your saved MEV, MAV, and MRV landmarks. They are planning references, not fixed biological limits. Counts use 1.0 primary credit and at most one 0.5 secondary credit.</p>
+        <p>These comparisons use your saved MEV, MAV, and MRV landmarks. They are planning references, not fixed biological limits. Each logged set with reps is counted using 1.0 primary credit and at most one 0.5 secondary credit. Warm-up sets are not separately identified in the saved data, so logged warm-ups may be included.</p>
       </div>
       <div className="ad-volume-note">
         <div className="ad-volume-note-mark">i</div>
