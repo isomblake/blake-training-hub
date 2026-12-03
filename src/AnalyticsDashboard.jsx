@@ -562,7 +562,7 @@ function OverviewView(props) {
               })}
             </div>
           ) : <EmptyState copy="Muscle-group labels will appear when completed sets are mapped to an exercise." />}
-          <div className="ad-footnote">Primary muscles receive 1.0 set credit; one meaningful secondary receives 0.5. This is a practical estimate, not a precise physiological measurement. The database does not identify warm-up sets, so logged sets with reps are included.</div>
+          <div className="ad-footnote">Your logged resistance-training sets receive 1.0 primary credit and at most one 0.5 secondary credit. Walking and stretching are not counted as muscle-volume sets. This is a practical estimate, not a precise physiological measurement.</div>
         </Panel>
 
         <Panel title="Strength at a glance" subtitle="Most frequently trained exercises in this period" action={<button type="button" className="ad-text-link ad-detail-button" onClick={function() { props.onNavigate("strength"); }}>Strength detail →</button>}>
@@ -1111,7 +1111,7 @@ export default function AnalyticsDashboard() {
               );
             })}
           </div>
-          <div className="ad-range-caption">Range applies to Overview &amp; Strength and the Volume weekly chart. Muscle totals use a rolling 28 days; Longevity is all-time; Body &amp; Health shows all imported records.</div>
+          <div className="ad-range-caption">Range applies to Overview &amp; Strength and the Volume weekly chart. Muscle totals use a rolling 28 days; RIR coverage and average are all-time; Longevity is all-time; Body &amp; Health shows all imported records.</div>
         </div>
       </div>
 
