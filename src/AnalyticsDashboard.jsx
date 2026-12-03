@@ -865,8 +865,12 @@ function BodyHealthView(props) {
   const latestBody = body.length ? body[body.length - 1] : null;
   const latestHealth = health.length ? health[health.length - 1] : null;
   const latestHealthDate = latestHealth ? latestHealth.date : null;
-  const healthAge = latestHealthDate ? Math.max(0, Math.round((new Date(toLocalDateString(new Date()) + "T12:00:00") - parseLocalDate(latestHealthDate)) / 86400000)) : null;
-  const isStale = healthAge != null && healthAge > 14;
+  const todayAtNoon = new Date(toLocalDateString(new Date()) + "T12:00:00");
+  const healthAge = latestHealthDate ? Math.max(0, Math.round((todayAtNoon - parseLocalDate(latestHealthDate)) / 86400000)) : null;
+  const bodyAge = latestBody ? Math.max(0, Math.round((todayAtNoon - parseLocalDate(latestBody.date)) / 86400000)) : null;
+  const isHealthStale = healthAge != null && healthAge > 14;
+  const isBodyStale = bodyAge != null && bodyAge > 14;
+  const isStale = isHealthStale || isBodyStale;
   const weightPoints = body.filter(function(item) { return item.weight_lbs != null; }).map(function(item) { return { date: item.date, value: Number(item.weight_lbs) }; });
   const bodyFatPoints = body.filter(function(item) { return item.body_fat_pct != null; }).map(function(item) { return { date: item.date, value: Number(item.body_fat_pct) }; });
   const leanPoints = body.filter(function(item) { return item.lean_mass_lbs != null; }).map(function(item) { return { date: item.date, value: Number(item.lean_mass_lbs) }; });
@@ -883,8 +887,12 @@ function BodyHealthView(props) {
       </div>
       {isStale ? (
         <div className="ad-stale-banner">
-          <strong>Historical health data</strong>
-          <span>Last imported day: {formatDate(latestHealthDate)}. These readings are not current recovery status.</span>
+          <strong>Historical imported data</strong>
+          <span>
+            {isBodyStale ? "Body composition last recorded: " + formatDate(latestBody.date) + ". " : ""}
+            {isHealthStale ? "Apple Health last imported: " + formatDate(latestHealthDate) + ". " : ""}
+            These records are historical, not current body or recovery status.
+          </span>
         </div>
       ) : null}
       {latestBody ? (
