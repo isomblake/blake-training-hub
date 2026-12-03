@@ -562,7 +562,7 @@ function OverviewView(props) {
               })}
             </div>
           ) : <EmptyState copy="Muscle-group labels will appear when completed sets are mapped to an exercise." />}
-          <div className="ad-footnote">Your logged resistance-training sets receive 1.0 primary credit and at most one 0.5 secondary credit. Walking and stretching are not counted as muscle-volume sets. This is a practical estimate, not a precise physiological measurement.</div>
+          <div className="ad-footnote">Logged resistance-training sets receive 1.0 primary credit and at most one 0.5 secondary credit. Non-resistance activity is not counted as muscle-volume sets. This is a practical estimate, not a precise physiological measurement.</div>
         </Panel>
 
         <Panel title="Strength at a glance" subtitle="Most frequently trained exercises in this period" action={<button type="button" className="ad-text-link ad-detail-button" onClick={function() { props.onNavigate("strength"); }}>Strength detail →</button>}>
@@ -666,7 +666,7 @@ function StrengthView(props) {
                 </div>
                 <div className="ad-chart-heading"><strong>Estimated 1RM trend</strong><span>{history.length} qualifying sessions · {selected.era}</span></div>
                 {history.length ? <LineChart items={history.map(function(item) { return { date: item.date, value: item.bestE1rm }; })} color="var(--ad-cyan)" label="Estimated one rep max trend" digits={1} /> : <EmptyState title="No qualifying 1RM data" copy="This exercise has training history, but no recorded sets in the 3–10 rep range. A set in that range is needed for an estimated 1RM." />}
-                <div className="ad-footnote">Training eras are reconstructed from dates: Force USA before Apr 6, 2026; RP Era from Apr 6, 2026 onward, based on the start of Meso 0. This is an analytical label, not native session metadata. Compare trends within the same exercise and era; e1RM is estimated, uses 3–10 rep sets, and cable loads are adjusted for the 2:1 system.</div>
+                <div className="ad-footnote">Training eras are reconstructed from dates: Force USA before Apr 6, 2026; RP Era from Apr 6, 2026 onward, based on the start of the corresponding training block. This is an analytical label, not native session metadata. Compare trends within the same exercise and era; e1RM is estimated, uses 3–10 rep sets, and cable loads are adjusted for the 2:1 system.</div>
               </>
             ) : null}
           </Panel>
@@ -822,7 +822,7 @@ function LongevityView(props) {
         <MetricCard label="Average workout" value={formatDuration(avgMinutes)} detail="Recorded duration" accent="var(--ad-amber)" />
       </div>
       <div className="ad-content-grid">
-        <Panel title="Consistency over time" subtitle="A training week counts when at least one completed session is recorded"><div className="ad-volume-note"><div className="ad-volume-note-mark">i</div><p><strong>Consistency context:</strong> injury-related exercise modifications and skips you reported for the knee are treated as adaptations within a workout—not missed workouts. This dashboard tracks completed sessions; it does not judge you for exercises appropriately omitted during injury recovery.</p></div>
+        <Panel title="Consistency over time" subtitle="A training week counts when at least one completed session is recorded">
           <div className="ad-consistency-stats">
             <div><strong>{formatNumber(activeWeeks)}</strong><span>Active weeks</span></div>
             <div><strong>{formatNumber(streak)}</strong><span>Best weekly streak</span></div>
