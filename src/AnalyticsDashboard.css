@@ -133,6 +133,21 @@
   color: var(--ad-cyan);
 }
 
+.ad-range-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  min-width: 0;
+}
+
+.ad-range-caption {
+  color: var(--ad-subtle);
+  font-size: 8px;
+  line-height: 1.35;
+  max-width: 360px;
+}
+
 .ad-range {
   align-items: center;
   background: rgba(255,255,255,.035);
