@@ -268,7 +268,7 @@ function getExerciseMuscleCredits(set) {
   } else if (/front elevated/.test(name) && /lunge/.test(name)) {
     primary = "glutes";
     secondary = "quads";
-else if (/front squat|back squat|hack squat|goblet squat|cossack squat|sumo squat|split squat|bulgarian|reverse lunge|\blunge\b|single leg squat|leg extension|thruster/.test(name)) {
+  } else if (/front squat|back squat|hack squat|goblet squat|cossack squat|sumo squat|split squat|bulgarian|reverse lunge|\blunge\b|single leg squat|leg extension|thruster/.test(name)) {
     primary = "quads";
     secondary = "glutes";
   } else if (/hip thrust|glute kickback|glute pull through/.test(name)) {
