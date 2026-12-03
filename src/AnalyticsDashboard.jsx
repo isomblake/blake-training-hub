@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "./supabaseClient";
 import "./AnalyticsDashboard.css";
 
@@ -619,6 +619,7 @@ function StrengthView(props) {
     if (name !== 0) return name;
     return a.era.localeCompare(b.era);
   });
+  const explorerRef = useRef(null);
   const [selectedKey, setSelectedKey] = useState(orderedStats.length ? orderedStats[0].key : "");
   useEffect(function() {
     if (!orderedStats.some(function(item) { return item.key === selectedKey; }) && orderedStats.length) setSelectedKey(orderedStats[0].key);
@@ -639,6 +640,7 @@ function StrengthView(props) {
       </div>
       {!stats.length ? <EmptyState title="No strength history yet" copy="Completed sets with a recorded load will appear here." /> : (
         <>
+          <div ref={explorerRef} className="ad-explorer-anchor">
           <Panel title="Exercise explorer" subtitle="Choose a movement and training era to inspect progression" className="ad-explorer">
             <div className="ad-select-wrap">
               <select value={selectedKey} onChange={function(event) { setSelectedKey(event.target.value); }} aria-label="Choose exercise and training era">
@@ -663,11 +665,12 @@ function StrengthView(props) {
               </>
             ) : null}
           </Panel>
+          </div>
           <Panel title="Recent exercise records" subtitle="Latest best estimates within each era · not ranked across exercises">
             <div className="ad-list">
               {personalRecords.map(function(item) {
                 return (
-                  <button type="button" className="ad-record-row" key={item.key} onClick={function() { setSelectedKey(item.key); }}>
+                  <button type="button" className="ad-record-row" key={item.key} onClick={function() { setSelectedKey(item.key); explorerRef.current && explorerRef.current.scrollIntoView({ behavior: "smooth", block: "start" }); }}>
                     <span className="ad-record-rank">PR</span>
                     <span className="ad-list-main"><strong>{item.name}</strong><span>{item.era} · {item.sessions} sessions · last trained {formatDate(item.lastDate, { month: "short", day: "numeric" })}</span></span>
                     <strong className="ad-record-value">{formatNumber(item.bestE1rm, 1)} lb</strong>
