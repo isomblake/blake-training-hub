@@ -717,10 +717,6 @@ function VolumeView(props) {
         <div className="ad-volume-note-mark">i</div>
         <p>These comparisons use your saved MEV, MAV, and MRV landmarks. They are planning references, not fixed biological limits. Your logged resistance-training sets are counted using 1.0 primary credit and at most one 0.5 secondary credit. Walking and stretching are not included as muscle-volume sets.</p>
       </div>
-      <div className="ad-volume-note">
-        <div className="ad-volume-note-mark">i</div>
-        <p><strong>Knee injury context:</strong> You reported injury-related skipped and modified knee-loading exercises. Those adaptations are not treated as missed workouts. Volume reflects logged completed sets only, so reduced quad/knee-loading volume during recovery should not be interpreted as a normal training-volume target or a lack of consistency. This context is user-provided and is not a diagnosis or a database injury tag.</p>
-      </div>
       {!volumes.length ? <EmptyState title="No volume data yet" /> : (
         <Panel title="Weekly sets by muscle" subtitle="Estimated effective sets per week across the last 28 days">
           <div className="ad-volume-legend"><span><i className="ad-dot ad-dot-mev" /> MEV</span><span><i className="ad-dot ad-dot-mav" /> MAV</span><span><i className="ad-dot ad-dot-mrv" /> MRV</span></div>
