@@ -11,7 +11,8 @@
   },
   "scripts": {
     "start": "react-scripts start",
-    "build": "react-scripts build"
+    "build": "react-scripts build",
+    "test:analysis": "node --test scripts/trainingAnalysis.test.cjs"
   },
   "browserslist": {
     "production": [
