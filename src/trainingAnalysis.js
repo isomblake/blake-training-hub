@@ -111,7 +111,6 @@ function buildExercisePerformance(completedSessions, exerciseById) {
       if (!exercise) return;
       const reps = toNumber(set.reps);
       const weight = toNumber(set.weight);
-      if (reps === null || reps <= 0 || weight === null || weight < 0) return;
       if (!byExercise.has(exercise.id)) {
         byExercise.set(exercise.id, {
           exerciseId: exercise.id,
@@ -123,11 +122,15 @@ function buildExercisePerformance(completedSessions, exerciseById) {
       }
       const entry = byExercise.get(exercise.id);
       if (!entry.sessions.has(session.id)) entry.sessions.set(session.id, { sessionId: session.id, date: session.date, sets: [] });
-      const estimatedOneRepMax = canEstimateOneRepMax(exercise, reps, weight) ? round(weight * (1 + reps / 30), 2) : null;
+      const validPerformanceData = reps !== null && reps > 0 && weight !== null && weight >= 0;
+      const estimatedOneRepMax = validPerformanceData && canEstimateOneRepMax(exercise, reps, weight)
+        ? round(weight * (1 + reps / 30), 2)
+        : null;
       entry.sessions.get(session.id).sets.push({
         setId: set.id ?? null,
-        reps,
-        recordedLoad: weight,
+        reps: reps !== null && reps > 0 ? reps : null,
+        recordedLoad: weight !== null && weight >= 0 ? weight : null,
+        hasValidPerformanceData: validPerformanceData,
         actualRir: parseActualRir(set.notes),
         estimatedOneRepMax,
       });
@@ -138,13 +141,16 @@ function buildExercisePerformance(completedSessions, exerciseById) {
     const sessions = Array.from(exercise.sessions.values()).sort((a, b) => a.date.localeCompare(b.date)).map((session) => {
       const estimatedSets = session.sets.filter((set) => set.estimatedOneRepMax !== null);
       const bestEstimated = estimatedSets.reduce((best, set) => !best || set.estimatedOneRepMax > best.estimatedOneRepMax ? set : best, null);
-      const bestLoad = session.sets.reduce((best, set) => !best || set.recordedLoad > best.recordedLoad ? set : best, null);
+      const loadedSets = session.sets.filter((set) => set.recordedLoad !== null);
+      const bestLoad = loadedSets.reduce((best, set) => !best || set.recordedLoad > best.recordedLoad ? set : best, null);
       const rirValues = session.sets.map((set) => set.actualRir).filter((value) => value !== null);
       return {
         sessionId: session.sessionId,
         date: session.date,
         setCount: session.sets.length,
-        totalReps: session.sets.reduce((sum, set) => sum + set.reps, 0),
+        analyzableSetCount: session.sets.filter((set) => set.hasValidPerformanceData).length,
+        setsMissingPerformanceData: session.sets.filter((set) => !set.hasValidPerformanceData).length,
+        totalReps: session.sets.reduce((sum, set) => sum + (set.reps || 0), 0),
         bestRecordedLoad: bestLoad ? { load: bestLoad.recordedLoad, reps: bestLoad.reps } : null,
         bestEstimatedOneRepMax: bestEstimated ? { value: bestEstimated.estimatedOneRepMax, reps: bestEstimated.reps, load: bestEstimated.recordedLoad } : null,
         actualRirCount: rirValues.length,
@@ -154,7 +160,8 @@ function buildExercisePerformance(completedSessions, exerciseById) {
     const allSessionSets = Array.from(exercise.sessions.values()).flatMap((session) => session.sets.map((set) => ({ ...set, date: session.date })));
     const estimatedSets = allSessionSets.filter((set) => set.estimatedOneRepMax !== null);
     const bestEstimated = estimatedSets.reduce((best, set) => !best || set.estimatedOneRepMax > best.estimatedOneRepMax ? set : best, null);
-    const bestLoad = allSessionSets.reduce((best, set) => !best || set.recordedLoad > best.recordedLoad ? set : best, null);
+    const loadedSets = allSessionSets.filter((set) => set.recordedLoad !== null);
+    const bestLoad = loadedSets.reduce((best, set) => !best || set.recordedLoad > best.recordedLoad ? set : best, null);
     return {
       exerciseId: exercise.exerciseId,
       exerciseName: exercise.exerciseName,
@@ -162,6 +169,8 @@ function buildExercisePerformance(completedSessions, exerciseById) {
       muscleGroup: exercise.muscleGroup,
       sessionCount: sessions.length,
       setCount: allSessionSets.length,
+      analyzableSetCount: allSessionSets.filter((set) => set.hasValidPerformanceData).length,
+      setsMissingPerformanceData: allSessionSets.filter((set) => !set.hasValidPerformanceData).length,
       bestRecordedLoad: bestLoad ? { load: bestLoad.recordedLoad, reps: bestLoad.reps, date: bestLoad.date } : null,
       bestEstimatedOneRepMax: bestEstimated ? { value: bestEstimated.estimatedOneRepMax, reps: bestEstimated.reps, load: bestEstimated.recordedLoad, date: bestEstimated.date } : null,
       estimatedOneRepMaxSetCount: estimatedSets.length,
