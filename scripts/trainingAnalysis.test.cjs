@@ -76,6 +76,7 @@ test('buildTrainingAnalysis', async (t) => {
     assert.equal(result.period.comparisonWeekStart, '2026-12-07');
     assert.equal(result.period.comparisonWeekEnd, '2026-12-13');
     assert.equal(result.weeklyComparison.latestCompletedWeek.completedSessionCount, 1);
+    assert.equal(result.weeklyComparison.latestCompletedWeek.deloadStatus, 'unknown');
     assert.equal(result.weeklyComparison.priorFourWeeks.length, 4);
     assert.equal(result.weeklyComparison.sameMesocyclePriorWeeks.length, 1);
     assert.equal(result.weeklyComparison.sameMesocycleComparison.mesocycleNumber, 6);
