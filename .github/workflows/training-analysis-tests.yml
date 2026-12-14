@@ -1,6 +1,9 @@
 name: Training analysis tests
 
 on:
+  push:
+    branches:
+      - feature/deterministic-analysis-foundation
   pull_request:
     paths:
       - "src/trainingAnalysis.js"
