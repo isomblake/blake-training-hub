@@ -168,3 +168,33 @@ The AI layer remains read-only. It must not write to training tables or alter wo
 - No AI-generated readiness score.
 - No assumption that historical Health data reflects current recovery.
 - No inference that an unlogged exercise was skipped.
+
+
+## Implementation status — first calculation module
+
+The initial pure calculation module now lives at `src/trainingAnalysis.js`. It has no Supabase dependency and performs no writes.
+
+Implemented:
+- Monday–Sunday calendar-week aggregation.
+- Completed-session filtering; in-progress sessions are excluded from training totals.
+- Parsing of existing Meso/week/day/routine labels without changing source notes.
+- Actual set-level RIR parsing from the existing notes token; planned session RIR remains separate.
+- Case-normalized primary muscle-group set counts.
+- Exercise-level session trends with compact per-session summaries.
+- Epley estimates restricted to 3–10 rep sets and explicitly identified free-weight / Smith / landmine equipment; cable, bodyweight, banded and unclassified equipment are excluded.
+- Four-calendar-week context plus a separate same-mesocycle comparison when enough metadata exists.
+- Data-coverage fields and explicit limitations; no recommendations are generated.
+
+Tests live at `scripts/trainingAnalysis.test.cjs` and run with `npm run test:analysis`. The tests cover week boundaries, RIR parsing, session metadata, muscle normalization, in-progress exclusion, mesocycle comparisons, primary-muscle attribution, equipment restrictions for estimated 1RM, and invalid input.
+
+Validation against a read-only production snapshot:
+- 171 completed sessions; 25 in-progress sessions excluded.
+- 3,584 sets and 40,383 reps across 92 used exercises.
+- 667 sets with actual RIR tokens.
+- 129 completed sessions with parseable Meso labels.
+- Recent calendar-week totals independently matched SQL aggregates:
+  - 2026-11-23: 4 sessions, 85 sets, 1,087 reps.
+  - 2026-11-30: 4 sessions, 83 sets, 1,100 reps.
+  - 2026-12-07: 4 sessions, 81 sets, 1,016 reps.
+
+This is a calculation-layer milestone only. It is not connected to the live app, does not write to Supabase, and has not been merged or deployed. The full browser/app build and integration test remain outstanding.
