@@ -183,9 +183,9 @@ Implemented:
 - Exercise-level session trends with compact per-session summaries.
 - Epley estimates restricted to 3–10 rep sets and explicitly identified free-weight / Smith / landmine equipment; cable, bodyweight, banded and unclassified equipment are excluded.
 - Four-calendar-week context plus a separate same-mesocycle comparison when enough metadata exists.
-- Data-coverage fields and explicit limitations; no recommendations are generated.
+- Exclude completed sessions dated after the requested as-of date and report those exclusions.\n- Data-coverage fields and explicit limitations; no recommendations are generated.
 
-Tests live at `scripts/trainingAnalysis.test.cjs` and run with `npm run test:analysis`. Coverage includes week boundaries (including Sunday), zero-session weeks, partial-week separation, RIR parsing, generalized session metadata, muscle normalization, in-progress exclusion, mesocycle comparisons, primary-muscle attribution, equipment restrictions for estimated 1RM, and invalid input. A GitHub Actions workflow was added, but a successful run has not yet been observed; execution remains unverified.
+Tests live at `scripts/trainingAnalysis.test.cjs` and run with `npm run test:analysis`. Coverage includes week boundaries (including Sunday), zero-session weeks, partial-week separation, RIR parsing, generalized session metadata, muscle normalization, in-progress exclusion, future-date exclusion, incomplete performance rows, mesocycle comparisons, primary-muscle attribution, equipment restrictions for estimated 1RM, and invalid input. A GitHub Actions workflow is configured for feature-branch pushes and pull requests, but a successful run has not yet been observed; execution remains unverified.
 
 Validation against a read-only production snapshot:
 - 171 completed sessions; 25 in-progress sessions excluded.
@@ -197,4 +197,4 @@ Validation against a read-only production snapshot:
   - 2026-11-30: 4 sessions, 83 sets, 1,100 reps.
   - 2026-12-07: 4 sessions, 81 sets, 1,016 reps.
 
-This is a calculation-layer milestone only. It is not connected to the live app, does not write to Supabase, and has not been merged or deployed. The full browser/app build and integration test remain outstanding.
+This is a calculation-layer milestone only. It is not connected to the live app, does not write to Supabase, and has not been merged or deployed. The full browser/app build and integration test remain outstanding. The pure module's test suite also still needs an observed successful run before this branch is ready for review.
