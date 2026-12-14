@@ -295,6 +295,8 @@ function buildTrainingAnalysis({ sessions = [], exercises = [], volumeLandmarks 
       start: sortedCompleted[0]?.date ?? null,
       end: sortedCompleted[sortedCompleted.length - 1]?.date ?? null,
       asOfDate,
+      currentWeekStart: currentPartialWeek.start,
+      currentWeekEnd: currentPartialWeek.end,
       comparisonWeekStart: anchor?.start ?? null,
       comparisonWeekEnd: anchor?.end ?? null,
       priorWeeks: previous.map((week) => ({ start: week.start, end: week.end })),
