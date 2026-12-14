@@ -1,5 +1,4 @@
 const ANALYSIS_SCHEMA_VERSION = '1.0.0';
-const ROUTINES = ['Upper A', 'Lower A', 'Upper B', 'Lower B'];
 const E1RM_EQUIPMENT = new Set(['barbell', 'smith', 'dumbbell', 'db', 'landmine']);
 
 function toNumber(value) {
@@ -54,7 +53,8 @@ function parseSessionMetadata(notes) {
   const meso = notes.match(/\bMeso\s*(\d+)\b/i);
   const week = notes.match(/\bW(\d+)(?=\D|$)/i);
   const day = notes.match(/W\d+D(\d+)(?=\D|$)/i) || notes.match(/\bD(\d+)(?=\D|$)/i);
-  const routine = ROUTINES.find((name) => new RegExp(name.replace(' ', '\\s+'), 'i').test(notes)) || null;
+  const routineMatch = notes.match(/\\bW\\d+D\\d+\\s*-\\s*(.+)$/i) || notes.match(/\\bD\\d+\\s*-\\s*(.+)$/i);
+  const routine = routineMatch ? routineMatch[1].trim() || null : null;
   return {
     mesocycleNumber: meso ? Number(meso[1]) : null,
     weekNumber: week ? Number(week[1]) : null,
@@ -190,15 +190,9 @@ function buildTrainingAnalysis({ sessions = [], exercises = [], volumeLandmarks 
   }).length;
 
   const asOfMonday = getMonday(asOfDate);
-  const currentWeekIsComplete = asOf.date.getUTCDay() === 0;
-  const latestEligibleWeekEnd = currentWeekIsComplete ? asOf.date : addDays(asOfMonday, -1);
-  const weeksWithData = new Set(sessionSummaries.map((session) => session.weekStart));
-  const eligibleWeekStarts = Array.from(weeksWithData).filter((start) => {
-    const monday = getMonday(start);
-    return addDays(monday, 6) <= latestEligibleWeekEnd;
-  }).sort();
-  const anchorWeekStart = eligibleWeekStarts.length ? eligibleWeekStarts[eligibleWeekStarts.length - 1] : null;
-  const anchorMonday = anchorWeekStart ? getMonday(anchorWeekStart) : null;
+  // The current Monday-Sunday window is always partial until the following Monday.
+  // Anchor the comparison to the immediately preceding calendar week, even when it has zero sessions.
+  const anchorMonday = addDays(asOfMonday, -7);
   const comparisonWeeks = anchorMonday ? Array.from({ length: 5 }, (_, index) => {
     const monday = addDays(anchorMonday, (index - 4) * 7);
     const start = formatDateUTC(monday);
@@ -222,7 +216,7 @@ function buildTrainingAnalysis({ sessions = [], exercises = [], volumeLandmarks 
     return {
       start,
       end,
-      complete: addDays(monday, 6) <= latestEligibleWeekEnd,
+      complete: true,
       mesocycleNumbers,
       mesocycleWeekNumbers,
       mesocycleContext: mesocycleNumbers.length === 1 ? 'Meso ' + mesocycleNumbers[0] : mesocycleNumbers.length > 1 ? 'Mixed mesocycles' : 'Unclassified',
@@ -240,6 +234,35 @@ function buildTrainingAnalysis({ sessions = [], exercises = [], volumeLandmarks 
       sessions: weekSessions,
     };
   }) : [];
+  const currentWeekStart = formatDateUTC(asOfMonday);
+  const currentWeekEnd = formatDateUTC(addDays(asOfMonday, 6));
+  const currentWeekSessions = sessionSummaries.filter((session) => session.weekStart === currentWeekStart);
+  const currentWeekOriginalSessions = currentWeekSessions.map((session) => sessionById.get(session.id)).filter(Boolean);
+  const currentWeekMuscleVolume = {};
+  currentWeekOriginalSessions.forEach((session) => {
+    (Array.isArray(session.sets) ? session.sets : []).forEach((set) => {
+      const exercise = exerciseById.get(set.exercise_id);
+      const muscle = normalizeMuscleGroup(exercise?.muscle_group);
+      if (muscle) currentWeekMuscleVolume[muscle] = (currentWeekMuscleVolume[muscle] || 0) + 1;
+    });
+  });
+  const currentPartialWeek = {
+    start: currentWeekStart,
+    end: currentWeekEnd,
+    complete: false,
+    completedSessionCount: currentWeekSessions.length,
+    loggedSetCount: currentWeekSessions.reduce((total, session) => total + session.setCount, 0),
+    loggedRepCount: currentWeekSessions.reduce((total, session) => total + session.repCount, 0),
+    durationMinutes: round(currentWeekSessions.reduce((total, session) => total + (session.durationMinutes || 0), 0), 1),
+    actualRirSetCount: currentWeekSessions.reduce((total, session) => total + session.actualRirCount, 0),
+    effortDistribution: currentWeekSessions.reduce((distribution, session) => {
+      if (session.effortRating) distribution[session.effortRating] += 1;
+      return distribution;
+    }, { Easy: 0, Moderate: 0, Hard: 0 }),
+    skippedExerciseCount: currentWeekSessions.reduce((total, session) => total + session.skippedExercises.length, 0),
+    muscleVolume: currentWeekMuscleVolume,
+    sessions: currentWeekSessions,
+  };
   const anchor = comparisonWeeks.length ? comparisonWeeks[4] : null;
   const previous = comparisonWeeks.slice(0, 4);
   const average = (key) => previous.length ? round(previous.reduce((sum, week) => sum + week[key], 0) / previous.length, 2) : null;
@@ -302,6 +325,7 @@ function buildTrainingAnalysis({ sessions = [], exercises = [], volumeLandmarks 
     },
     weeklyComparison: {
       latestCompletedWeek: anchor,
+      currentPartialWeek,
       priorFourWeeks: previous,
       sameMesocyclePriorWeeks,
       sameMesocycleComparison: anchorMeso === null ? null : {
@@ -348,7 +372,7 @@ function buildTrainingAnalysis({ sessions = [], exercises = [], volumeLandmarks 
       'Only primary exercise muscle_group is attributed; secondary-muscle credits are not inferred.',
       'Missing set rows are not interpreted as skipped exercises or sets.',
       'Planned session RIR is kept separate from actual set-level RIR.',
-      'Epley estimated 1RM is limited to 3–10 rep sets for explicitly identified barbell, Smith, dumbbell, DB, or landmine equipment.',
+      'Epley estimated 1RM is limited to 3–10 rep sets for explicitly identified barbell, Smith, dumbbell, DB, or landmine equipment; estimates are not comparable across exercise variations or equipment.',
       'Cable, bodyweight, banded, and unclassified equipment are excluded from estimated 1RM.',
       'Deload status is not inferred from lower volume; explicit program metadata is required.',
       'Historical Health data is not included in this workout-only calculation layer.',
