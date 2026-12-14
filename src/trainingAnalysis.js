@@ -135,18 +135,33 @@ function buildExercisePerformance(completedSessions, exerciseById) {
   });
 
   return Array.from(byExercise.values()).map((exercise) => {
-    const sessions = Array.from(exercise.sessions.values()).sort((a, b) => a.date.localeCompare(b.date));
-    const allSets = sessions.flatMap((session) => session.sets.map((set) => ({ ...set, date: session.date, sessionId: session.sessionId })));
-    const estimatedSets = allSets.filter((set) => set.estimatedOneRepMax !== null);
+    const sessions = Array.from(exercise.sessions.values()).sort((a, b) => a.date.localeCompare(b.date)).map((session) => {
+      const estimatedSets = session.sets.filter((set) => set.estimatedOneRepMax !== null);
+      const bestEstimated = estimatedSets.reduce((best, set) => !best || set.estimatedOneRepMax > best.estimatedOneRepMax ? set : best, null);
+      const bestLoad = session.sets.reduce((best, set) => !best || set.recordedLoad > best.recordedLoad ? set : best, null);
+      const rirValues = session.sets.map((set) => set.actualRir).filter((value) => value !== null);
+      return {
+        sessionId: session.sessionId,
+        date: session.date,
+        setCount: session.sets.length,
+        totalReps: session.sets.reduce((sum, set) => sum + set.reps, 0),
+        bestRecordedLoad: bestLoad ? { load: bestLoad.recordedLoad, reps: bestLoad.reps } : null,
+        bestEstimatedOneRepMax: bestEstimated ? { value: bestEstimated.estimatedOneRepMax, reps: bestEstimated.reps, load: bestEstimated.recordedLoad } : null,
+        actualRirCount: rirValues.length,
+        actualRirAverage: rirValues.length ? round(rirValues.reduce((sum, value) => sum + value, 0) / rirValues.length, 2) : null,
+      };
+    });
+    const allSessionSets = Array.from(exercise.sessions.values()).flatMap((session) => session.sets.map((set) => ({ ...set, date: session.date })));
+    const estimatedSets = allSessionSets.filter((set) => set.estimatedOneRepMax !== null);
     const bestEstimated = estimatedSets.reduce((best, set) => !best || set.estimatedOneRepMax > best.estimatedOneRepMax ? set : best, null);
-    const bestLoad = allSets.reduce((best, set) => !best || set.recordedLoad > best.recordedLoad ? set : best, null);
+    const bestLoad = allSessionSets.reduce((best, set) => !best || set.recordedLoad > best.recordedLoad ? set : best, null);
     return {
       exerciseId: exercise.exerciseId,
       exerciseName: exercise.exerciseName,
       equipment: exercise.equipment,
       muscleGroup: exercise.muscleGroup,
       sessionCount: sessions.length,
-      setCount: allSets.length,
+      setCount: allSessionSets.length,
       bestRecordedLoad: bestLoad ? { load: bestLoad.recordedLoad, reps: bestLoad.reps, date: bestLoad.date } : null,
       bestEstimatedOneRepMax: bestEstimated ? { value: bestEstimated.estimatedOneRepMax, reps: bestEstimated.reps, load: bestEstimated.recordedLoad, date: bestEstimated.date } : null,
       estimatedOneRepMaxSetCount: estimatedSets.length,
@@ -162,6 +177,7 @@ function buildTrainingAnalysis({ sessions = [], exercises = [], volumeLandmarks 
   const completedSessions = sessions.filter((session) => session.status === 'completed' && dateParts(session.date));
   const inProgressCount = sessions.filter((session) => session.status === 'in_progress').length;
   const sortedCompleted = [...completedSessions].sort((a, b) => a.date.localeCompare(b.date));
+  const sessionById = new Map(sortedCompleted.map((session) => [session.id, session]));
   const sessionSummaries = sortedCompleted.map(summarizeSession);
   const sets = sortedCompleted.flatMap((session) => Array.isArray(session.sets) ? session.sets : []);
   const actualRirCount = sets.filter((set) => parseActualRir(set.notes) !== null).length;
@@ -196,7 +212,7 @@ function buildTrainingAnalysis({ sessions = [], exercises = [], volumeLandmarks 
     const mesocycleWeekNumbers = Array.from(new Set(weekSessions.map((session) => session.mesocycleWeek).filter((value) => value !== null))).sort((a, b) => a - b);
     weekSessions.forEach((session) => {
       if (session.effortRating) effortDistribution[session.effortRating] += 1;
-      const original = sortedCompleted.find((candidate) => candidate.id === session.id);
+      const original = sessionById.get(session.id);
       (original?.sets || []).forEach((set) => {
         const exercise = exerciseById.get(set.exercise_id);
         const muscle = normalizeMuscleGroup(exercise?.muscle_group);
@@ -228,7 +244,7 @@ function buildTrainingAnalysis({ sessions = [], exercises = [], volumeLandmarks 
   const previous = comparisonWeeks.slice(0, 4);
   const average = (key) => previous.length ? round(previous.reduce((sum, week) => sum + week[key], 0) / previous.length, 2) : null;
   const anchorMeso = anchor?.mesocycleNumbers?.length === 1 ? anchor.mesocycleNumbers[0] : null;
-  const sameMesocyclePriorWeeks = anchorMeso === null ? [] : previous.filter((week) => week.mesocycleNumbers.includes(anchorMeso));
+  const sameMesocyclePriorWeeks = anchorMeso === null ? [] : previous.filter((week) => week.mesocycleNumbers.length === 1 && week.mesocycleNumbers[0] === anchorMeso);
   const sameMesoAverage = (key) => sameMesocyclePriorWeeks.length ? round(sameMesocyclePriorWeeks.reduce((sum, week) => sum + week[key], 0) / sameMesocyclePriorWeeks.length, 2) : null;
   const muscleGroups = new Set(comparisonWeeks.flatMap((week) => Object.keys(week.muscleVolume)));
   const muscleVolumeComparison = Array.from(muscleGroups).sort().map((muscleGroup) => ({
