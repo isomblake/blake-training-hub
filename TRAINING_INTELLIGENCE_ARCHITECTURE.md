@@ -214,3 +214,42 @@ The evaluator must never write to training tables or alter programming. Keep a s
 This document records a read-only inspection of GitHub source, Supabase schema/data counts/policies/advisors, and Vercel project/deployment metadata on 2026-12-13.
 
 **No application code, production database rows, schema, workout programming or Vercel production configuration were changed by this audit.** The only planned repository change is this documentation file on the isolated audit branch.
+
+
+## 11. Additional implementation findings (continued audit)
+
+### Authentication is currently absent from the PWA client
+
+- `src/supabaseClient.js` constructs the Supabase client from `REACT_APP_SUPABASE_URL` and `REACT_APP_SUPABASE_ANON_KEY`.
+- No Supabase Auth session handling was found in the inspected client initialization or main app flow.
+- The anon key is intended to be public in a browser app; it is not a secret. The risk is the combination of a public client and permissive `public` RLS policies that allow unrestricted reads/writes.
+- The current data is therefore not protected by per-user authorization at the database policy layer. Treat the project as a single-user application with publicly reachable data until an authenticated access design is implemented.
+- Do not put a service-role key in the browser. Any future authenticated design must be tested against the PWA's normal read/write, push and analytics paths before production rollout.
+
+### Skipped exercises are not part of the durable training record
+
+- The current exercise skip state is stored in browser `localStorage` under `training-hub-skipped-exercises`.
+- The skip map is not written to a session/set table in Supabase.
+- This means the server-side training history cannot reliably distinguish an intentionally skipped exercise from an exercise that was never part of that workout, and the skip record may not be available across devices or a fresh browser context.
+- Individual unlogged sets are not durable records either; a missing set row alone cannot establish whether the set was skipped, not attempted, or simply not logged.
+- This is a material blocker for accurate adherence and volume interpretation. Design a small, reversible way to persist explicit exercise/set completion state with the session only after reviewing the exact current UX and migration impact. Do not infer skips from absence of set rows.
+
+### Current analytics calculations and limitations
+
+- Analytics loads completed sessions and their sets, plus volume landmarks, `body_comp`, and `health_daily`.
+- It reconstructs training eras from dates rather than explicit session metadata: before 2026-04-06 is labeled Force USA Era; from that date onward is labeled RP Era.
+- Estimated 1RM uses the Epley formula `effectiveLoad × (1 + reps / 30)`, only for sets in the 3–10 rep range. Cable loads are divided by the exercise's cable ratio.
+- Volume attribution uses exercise-name heuristics plus the exercise's muscle-group field: one primary muscle receives 1.0 set credit and at most one secondary muscle receives 0.5.
+- The displayed muscle volume is a rolling 28-day total divided by four, compared with stored MEV/MAV/MRV landmarks. It is not a true mesocycle-week analysis and does not currently account for skipped work, deload context, or the session's planned week.
+- RIR coverage is computed at the exercise-instance level using the last observed set RIR for each exercise/session. It should not be described as complete set-level RIR coverage.
+- These analytics are useful descriptive tools, but they should not be reused blindly as the evaluator's final metric definitions. The evaluator should implement explicit, tested calculations with known limitations and week/mesocycle context.
+
+### Revised first feature dependency
+
+Before building the AI evaluator, persist explicit workout adherence states. Otherwise, the evaluator will mistake missing log entries for a training decision and may misstate completed volume.
+
+A practical sequence is:
+1. Complete the session feedback UI using the existing `feedback_notes` field and a constrained effort value.
+2. In the same small feature family, define and persist intentional skipped-exercise and skipped-set states without changing how existing set logging works.
+3. Add regression tests for Start Session → log sets → skip/partially complete → Finish Session → review → Back to Edit → Confirm & Save, including reload/reopen behavior.
+4. Only then define evaluator adherence and volume calculations.
