@@ -2842,6 +2842,8 @@ export default function App() {
   const sessionStartRef = useRef(null);
   const [sessionStarted, setSessionStarted] = useState(false);
   const [showFinishReview, setShowFinishReview] = useState(false);
+  const [sessionEffort, setSessionEffort] = useState("");
+  const [sessionFeedbackNotes, setSessionFeedbackNotes] = useState("");
   const [mesoIdx, setMesoIdx] = useState(() => getActiveMeso(localDate()));
   const [showAllMesos, setShowAllMesos] = useState(false);
   const activeMeso = MESOCYCLES[mesoIdx];
@@ -2858,20 +2860,25 @@ export default function App() {
   const rKey = activeRoutineKeys[routine];
   const today = localDate();
   const sessionKey = today + "-" + rKey.replace(/\s+/g, "") + "-W" + (week + 1);
-  // Exercise skips are scoped to the workout session and persist across refreshes.
-  const [skippedExercises, setSkippedExercises] = useState(() => {
-    try { return JSON.parse(localStorage.getItem("training-hub-skipped-exercises") || "{}"); }
-    catch (e) { return {}; }
-  });
-  const toggleExerciseSkip = useCallback((key) => {
-    setSkippedExercises(prev => {
-      const next = { ...prev };
-      if (next[key]) delete next[key];
-      else next[key] = true;
-      try { localStorage.setItem("training-hub-skipped-exercises", JSON.stringify(next)); } catch (e) {}
-      return next;
-    });
-  }, []);
+  // Skip state is stored on the session so it is available to analytics and survives devices.
+  const [skippedExercises, setSkippedExercises] = useState({});
+  const toggleExerciseSkip = useCallback((key, exerciseName) => {
+    const next = { ...skippedExercises };
+    if (next[key]) delete next[key];
+    else next[key] = true;
+    setSkippedExercises(next);
+    try { localStorage.setItem("training-hub-skipped-exercises", JSON.stringify(next)); } catch (e) {}
+    if (currentSession) {
+      const skippedNames = Object.keys(next)
+        .filter(k => k.startsWith(sessionKey + "|") && next[k])
+        .map(k => k.slice((sessionKey + "|").length));
+      db.updateSession(currentSession.id, { skipped_exercises: skippedNames })
+        .then(updated => {
+          if (updated) setCurrentSession(prev => prev?.id === updated.id ? { ...prev, ...updated } : prev);
+        })
+        .catch(error => console.error("Skip save error:", error));
+    }
+  }, [skippedExercises, currentSession, sessionKey]);
 
 
   // Auto-detect next routine based on last completed session (current meso only)
@@ -3021,6 +3028,19 @@ export default function App() {
 
         if (session) {
           setCurrentSession(session);
+          setSessionEffort(session.effort_rating || "");
+          setSessionFeedbackNotes(session.feedback_notes || "");
+          const persistedSkipped = Array.isArray(session.skipped_exercises) ? session.skipped_exercises : [];
+          const legacySkipped = (() => {
+            try { return JSON.parse(localStorage.getItem("training-hub-skipped-exercises") || "{}"); }
+            catch (e) { return {}; }
+          })();
+          const restoredSkipped = { ...legacySkipped };
+          Object.keys(restoredSkipped).forEach(key => {
+            if (key.startsWith(sessionKey + "|")) delete restoredSkipped[key];
+          });
+          persistedSkipped.forEach(name => { restoredSkipped[sessionKey + "|" + name] = true; });
+          setSkippedExercises(restoredSkipped);
           setDbConnected(true);
           const sessionSets = await db.loadSession(session.id);
           if (cancelled) return;
@@ -3395,6 +3415,28 @@ export default function App() {
               {rKey} · {activeWeeks[week].rir} · {Math.round((Date.now() - (sessionStartRef.current || Date.now())) / 60000)} min
             </div>
 
+            {/* Session feedback */}
+            <div style={{ marginTop: 12, marginBottom: 12, padding: 10, background: C.c2, borderRadius: 8 }}>
+              <div style={{ fontSize: 11, fontWeight: 700, color: C.txt, marginBottom: 7 }}>How did the workout feel overall?</div>
+              <div style={{ display: "flex", gap: 6 }}>
+                {["Easy", "Moderate", "Hard"].map(level => (
+                  <button key={level} onClick={() => setSessionEffort(level)}
+                    style={{ flex: 1, padding: "9px 4px", borderRadius: 7, border: `1px solid ${sessionEffort === level ? C.blu : C.bdr}`, background: sessionEffort === level ? C.blu + "22" : "transparent", color: sessionEffort === level ? C.blu : C.mut, fontSize: 11, fontWeight: 700, cursor: "pointer" }}>
+                    {level}
+                  </button>
+                ))}
+              </div>
+              <div style={{ fontSize: 10, color: C.mut, marginTop: 10, marginBottom: 5 }}>Notes (optional)</div>
+              <textarea
+                value={sessionFeedbackNotes}
+                onChange={e => setSessionFeedbackNotes(e.target.value)}
+                placeholder="Anything worth remembering about this workout?"
+                rows={3}
+                style={{ width: "100%", boxSizing: "border-box", resize: "vertical", padding: 9, borderRadius: 7, border: `1px solid ${C.bdr}`, background: C.card, color: C.txt, fontSize: 12, lineHeight: 1.4 }}
+              />
+              <div style={{ fontSize: 9, color: C.mut, marginTop: 4 }}>On iPhone, use the keyboard microphone to dictate. Your wording is saved as entered.</div>
+            </div>
+
             {/* Review each exercise */}
             {r.sections.map((sec, si) => (
               <div key={si}>
@@ -3402,10 +3444,11 @@ export default function App() {
                   const exKey = `${sessionKey}|${ex.name}`;
                   const logged = allSets[exKey] || {};
                   const setCount = Object.keys(logged).length;
-                  if (setCount === 0) return null;
+                  const isSkipped = !!skippedExercises[exKey];
+                  if (setCount === 0 && !isSkipped) return null;
                   return (
                     <div key={ei} style={{ marginBottom: 8 }}>
-                      <div style={{ fontSize: 12, fontWeight: 700, color: C.txt }}>{ex.name}</div>
+                      <div style={{ fontSize: 12, fontWeight: 700, color: isSkipped ? C.org : C.txt }}>{ex.name}{isSkipped ? " — skipped" : ""}</div>
                       <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 3 }}>
                         {Object.entries(logged).sort(([a],[b]) => a - b).map(([setNum, data]) => (
                           <div key={setNum} style={{ background: C.c2, borderRadius: 6, padding: "4px 8px", fontSize: 12, fontFamily: "monospace" }}>
@@ -3448,7 +3491,23 @@ export default function App() {
               <button onClick={async () => {
                   if (!currentSession) return;
                   const mins = Math.round((Date.now() - (sessionStartRef.current || Date.now())) / 60000);
-                  await db.finishSession(currentSession.id, mins);
+                  const skippedNames = Object.keys(skippedExercises)
+                    .filter(key => key.startsWith(sessionKey + "|") && skippedExercises[key])
+                    .map(key => key.slice((sessionKey + "|").length));
+                  const feedbackUpdate = await db.updateSession(currentSession.id, {
+                    effort_rating: sessionEffort || null,
+                    feedback_notes: sessionFeedbackNotes || null,
+                    skipped_exercises: skippedNames
+                  });
+                  if (!feedbackUpdate) {
+                    setSyncStatus("Could not save feedback — check connection and try again");
+                    return;
+                  }
+                  const completedSession = await db.finishSession(currentSession.id, mins);
+                  if (!completedSession) {
+                    setSyncStatus("Could not finish session — check connection and try again");
+                    return;
+                  }
                   // Fix date: update session date to actual completion date
                   const actualDate = localDate();
                   if (currentSession.date !== actualDate) {
