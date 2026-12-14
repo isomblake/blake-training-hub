@@ -25,6 +25,9 @@ test('training analysis helpers', async (t) => {
     assert.deepEqual(parseSessionMetadata('Meso 6-W3D4-Lower B'), {
       mesocycleNumber: 6, weekNumber: 3, dayNumber: 4, routine: 'Lower B',
     });
+    assert.deepEqual(parseSessionMetadata('Meso 8-W2D3-Push Hypertrophy'), {
+      mesocycleNumber: 8, weekNumber: 2, dayNumber: 3, routine: 'Push Hypertrophy',
+    });
     assert.deepEqual(parseSessionMetadata('legacy workout'), {
       mesocycleNumber: null, weekNumber: null, dayNumber: null, routine: null,
     });
@@ -80,6 +83,33 @@ test('buildTrainingAnalysis', async (t) => {
     assert.equal(result.weeklyComparison.priorFourWeeks.length, 4);
     assert.equal(result.weeklyComparison.sameMesocyclePriorWeeks.length, 1);
     assert.equal(result.weeklyComparison.sameMesocycleComparison.mesocycleNumber, 6);
+  });
+
+  await t.test('keeps the current week separate and partial', () => {
+    const result = buildTrainingAnalysis({ sessions, exercises, asOfDate: '2026-12-14' });
+    assert.equal(result.weeklyComparison.currentPartialWeek.start, '2026-12-14');
+    assert.equal(result.weeklyComparison.currentPartialWeek.end, '2026-12-20');
+    assert.equal(result.weeklyComparison.currentPartialWeek.complete, false);
+    assert.equal(result.weeklyComparison.currentPartialWeek.completedSessionCount, 0);
+  });
+
+  await t.test('anchors Sunday reviews to the prior fully elapsed calendar week', () => {
+    const result = buildTrainingAnalysis({ sessions, exercises, asOfDate: '2026-12-13' });
+    assert.equal(result.period.comparisonWeekStart, '2026-11-30');
+    assert.equal(result.period.comparisonWeekEnd, '2026-12-06');
+    assert.equal(result.weeklyComparison.currentPartialWeek.start, '2026-12-07');
+    assert.equal(result.weeklyComparison.currentPartialWeek.complete, false);
+  });
+
+  await t.test('retains a zero-session latest calendar week instead of skipping backward', () => {
+    const result = buildTrainingAnalysis({
+      sessions: [sessions[0]],
+      exercises,
+      asOfDate: '2026-12-14',
+    });
+    assert.equal(result.period.comparisonWeekStart, '2026-12-07');
+    assert.equal(result.weeklyComparison.latestCompletedWeek.completedSessionCount, 0);
+    assert.equal(result.weeklyComparison.priorFourWeeks[3].completedSessionCount, 1);
   });
 
   await t.test('uses primary muscle only and excludes cable e1RM estimates', () => {
