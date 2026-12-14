@@ -193,6 +193,11 @@ function buildTrainingAnalysis({ sessions = [], exercises = [], volumeLandmarks 
   const sessionSummaries = sortedCompleted.map(summarizeSession);
   const sets = sortedCompleted.flatMap((session) => Array.isArray(session.sets) ? session.sets : []);
   const actualRirCount = sets.filter((set) => parseActualRir(set.notes) !== null).length;
+  const setsMissingPerformanceData = sets.filter((set) => {
+    const reps = toNumber(set.reps);
+    const weight = toNumber(set.weight);
+    return reps === null || reps <= 0 || weight === null || weight < 0;
+  }).length;
   const effortCount = sortedCompleted.filter((session) => ['Easy', 'Moderate', 'Hard'].includes(session.effort_rating)).length;
   const feedbackCount = sortedCompleted.filter((session) => typeof session.feedback_notes === 'string' && session.feedback_notes.trim()).length;
   const unknownExerciseSets = sets.filter((set) => !exerciseById.has(set.exercise_id)).length;
@@ -381,6 +386,8 @@ function buildTrainingAnalysis({ sessions = [], exercises = [], volumeLandmarks 
       setsWithUnknownExercise: unknownExerciseSets,
       setsWithUnknownPrimaryMuscle: unknownMuscleSets,
       setsWithoutActualRir: sets.length - actualRirCount,
+      setsMissingPerformanceData,
+      setsAnalyzableForPerformance: sets.length - setsMissingPerformanceData,
       sessionsWithoutEffort: sortedCompleted.length - effortCount,
       sessionsWithoutFeedback: sortedCompleted.length - feedbackCount,
       sessionsWithoutParsedMesocycle: sortedCompleted.length - parsedMetadataCount,
