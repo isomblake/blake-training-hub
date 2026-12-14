@@ -143,6 +143,8 @@ test('buildTrainingAnalysis', async (t) => {
     assert.equal(bench.setCount, 1);
     assert.equal(bench.analyzableSetCount, 0);
     assert.equal(bench.setsMissingPerformanceData, 1);
+    assert.equal(result.dataQuality.setsMissingPerformanceData, 1);
+    assert.equal(result.dataQuality.setsAnalyzableForPerformance, 0);
     assert.equal(bench.bestRecordedLoad, null);
   });
 
