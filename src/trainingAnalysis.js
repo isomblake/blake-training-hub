@@ -183,7 +183,10 @@ function buildTrainingAnalysis({ sessions = [], exercises = [], volumeLandmarks 
   const asOf = dateParts(asOfDate);
   if (!asOf) throw new Error('asOfDate must be a valid YYYY-MM-DD date string.');
   const exerciseById = new Map(exercises.map((exercise) => [exercise.id, exercise]));
-  const completedSessions = sessions.filter((session) => session.status === 'completed' && dateParts(session.date));
+  const completedWithValidDates = sessions.filter((session) => session.status === 'completed' && dateParts(session.date));
+  const invalidCompletedDateCount = sessions.filter((session) => session.status === 'completed' && !dateParts(session.date)).length;
+  const futureCompletedSessionCount = completedWithValidDates.filter((session) => session.date.slice(0, 10) > asOfDate).length;
+  const completedSessions = completedWithValidDates.filter((session) => session.date.slice(0, 10) <= asOfDate);
   const inProgressCount = sessions.filter((session) => session.status === 'in_progress').length;
   const sortedCompleted = [...completedSessions].sort((a, b) => a.date.localeCompare(b.date));
   const sessionById = new Map(sortedCompleted.map((session) => [session.id, session]));
@@ -313,6 +316,8 @@ function buildTrainingAnalysis({ sessions = [], exercises = [], volumeLandmarks 
     sourceCoverage: {
       completedSessions: sortedCompleted.length,
       inProgressSessionsExcluded: inProgressCount,
+      futureCompletedSessionsExcluded: futureCompletedSessionCount,
+      invalidCompletedSessionDatesExcluded: invalidCompletedDateCount,
       loggedSets: sets.length,
       exercisesInLibrary: exercises.length,
       exercisesUsed: new Set(sets.map((set) => set.exercise_id)).size,
@@ -371,6 +376,8 @@ function buildTrainingAnalysis({ sessions = [], exercises = [], volumeLandmarks 
       landmarksReferenceOnly: landmarks,
     },
     dataQuality: {
+      futureCompletedSessionsExcluded: futureCompletedSessionCount,
+      invalidCompletedSessionDatesExcluded: invalidCompletedDateCount,
       setsWithUnknownExercise: unknownExerciseSets,
       setsWithUnknownPrimaryMuscle: unknownMuscleSets,
       setsWithoutActualRir: sets.length - actualRirCount,
