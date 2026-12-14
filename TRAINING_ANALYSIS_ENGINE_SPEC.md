@@ -72,7 +72,7 @@ For each week, report:
 - Actual RIR coverage and observed distribution, without filling missing values.
 - Explicit skipped-exercise records.
 
-Identify the most recent fully elapsed Monday–Sunday week with training data, then compare it with the prior four calendar weeks. If the current week is still underway, label it partial and do not compare it as though it were complete.
+Anchor the comparison to the immediately preceding fully elapsed Monday–Sunday calendar week, even if no training was logged in that week. Compare it with the prior four calendar weeks; do not silently skip a zero-session week and reach farther backward. Keep the current Monday–Sunday week in a separate partial-week object.
 
 ### 3. Mesocycle context
 
@@ -80,7 +80,7 @@ Parse existing note keys conservatively:
 - Mesocycle label: `Meso N`
 - Week: `Wn`
 - Day: `Dn`
-- Routine: `Upper A`, `Lower A`, `Upper B`, or `Lower B`
+- Routine: capture the suffix after the day marker as a free-form label; do not hardcode a fixed routine-name list.
 
 Keep parsed values as derived metadata; do not backfill foreign keys or rewrite `sessions.notes`.
 
@@ -185,7 +185,7 @@ Implemented:
 - Four-calendar-week context plus a separate same-mesocycle comparison when enough metadata exists.
 - Data-coverage fields and explicit limitations; no recommendations are generated.
 
-Tests live at `scripts/trainingAnalysis.test.cjs` and run with `npm run test:analysis`. The tests cover week boundaries, RIR parsing, session metadata, muscle normalization, in-progress exclusion, mesocycle comparisons, primary-muscle attribution, equipment restrictions for estimated 1RM, and invalid input.
+Tests live at `scripts/trainingAnalysis.test.cjs` and run with `npm run test:analysis`. Coverage includes week boundaries (including Sunday), zero-session weeks, partial-week separation, RIR parsing, generalized session metadata, muscle normalization, in-progress exclusion, mesocycle comparisons, primary-muscle attribution, equipment restrictions for estimated 1RM, and invalid input. A GitHub Actions workflow was added, but a successful run has not yet been observed; execution remains unverified.
 
 Validation against a read-only production snapshot:
 - 171 completed sessions; 25 in-progress sessions excluded.
