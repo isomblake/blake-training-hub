@@ -121,6 +121,31 @@ test('buildTrainingAnalysis', async (t) => {
     assert.equal(cable.bestEstimatedOneRepMax, null);
   });
 
+  await t.test('excludes completed sessions dated after the analysis as-of date', () => {
+    const futureSession = {
+      id: 'future', date: '2026-12-15', status: 'completed', notes: 'Meso 6-W4D1-Upper A',
+      sets: [{ id: 'future-set', exercise_id: 'barbell-bench', reps: 10, weight: 500, notes: 'rir:0' }],
+    };
+    const result = buildTrainingAnalysis({ sessions: [...sessions, futureSession], exercises, asOfDate: '2026-12-14' });
+    assert.equal(result.sourceCoverage.completedSessions, 2);
+    assert.equal(result.sourceCoverage.futureCompletedSessionsExcluded, 1);
+    assert.equal(result.sessionSummary.totalLoggedSets, 3);
+    assert.equal(result.period.end, '2026-12-07');
+  });
+
+  await t.test('preserves logged exercise set counts when performance fields are missing', () => {
+    const incomplete = {
+      id: 'incomplete', date: '2026-12-07', status: 'completed', notes: 'Meso 6-W3D2-Lower A',
+      sets: [{ id: 'missing-load', exercise_id: 'barbell-bench', reps: 8, weight: null, notes: 'rir:2' }],
+    };
+    const result = buildTrainingAnalysis({ sessions: [incomplete], exercises, asOfDate: '2026-12-14' });
+    const bench = result.exercisePerformance.find((row) => row.exerciseId === 'barbell-bench');
+    assert.equal(bench.setCount, 1);
+    assert.equal(bench.analyzableSetCount, 0);
+    assert.equal(bench.setsMissingPerformanceData, 1);
+    assert.equal(bench.bestRecordedLoad, null);
+  });
+
   await t.test('rejects an invalid analysis date', () => {
     assert.throws(() => buildTrainingAnalysis({ sessions, exercises, asOfDate: 'not-a-date' }), /asOfDate/);
   });
