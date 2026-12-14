@@ -53,7 +53,7 @@ function parseSessionMetadata(notes) {
   const meso = notes.match(/\bMeso\s*(\d+)\b/i);
   const week = notes.match(/\bW(\d+)(?=\D|$)/i);
   const day = notes.match(/W\d+D(\d+)(?=\D|$)/i) || notes.match(/\bD(\d+)(?=\D|$)/i);
-  const routineMatch = notes.match(/\\bW\\d+D\\d+\\s*-\\s*(.+)$/i) || notes.match(/\\bD\\d+\\s*-\\s*(.+)$/i);
+  const routineMatch = notes.match(/\bW\d+D\d+\s*-\s*(.+)$/i) || notes.match(/\bD\d+\s*-\s*(.+)$/i);
   const routine = routineMatch ? routineMatch[1].trim() || null : null;
   return {
     mesocycleNumber: meso ? Number(meso[1]) : null,
