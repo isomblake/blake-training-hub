@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { supabase } from "./supabaseClient";
 import AnalyticsDashboard from "./AnalyticsDashboard";
+const { getSetSaveKey, getResumableSessions } = require("./workoutSessionIntegrity.cjs");
 
 // === SOUND SYSTEM ===
 // iOS issue: AudioContext gets suspended when screen locks or app backgrounds.
@@ -340,17 +341,7 @@ const db = {
     const { data: candidates, error: candidateError } = await candidateQuery;
     if (candidateError) throw candidateError;
 
-    const today = new Date(date + 'T12:00:00');
-    const cutoff = new Date(today);
-    cutoff.setDate(cutoff.getDate() - 7);
-    const cutoffDate = `${cutoff.getFullYear()}-${String(cutoff.getMonth()+1).padStart(2,'0')}-${String(cutoff.getDate()).padStart(2,'0')}`;
-    const resumable = (candidates || [])
-      .map(c => ({ ...c, lastSetActivity: (c.sets || []).reduce((latest, set) => Math.max(latest, set.created_at ? new Date(set.created_at).getTime() : 0), 0) }))
-      .filter(c => {
-        const activityDate = c.lastSetActivity ? new Date(c.lastSetActivity).toISOString().slice(0, 10) : null;
-        return c.date <= date && (c.date >= cutoffDate || (activityDate && activityDate >= cutoffDate));
-      })
-      .sort((a, b) => b.lastSetActivity - a.lastSetActivity || b.date.localeCompare(a.date) || new Date(b.created_at) - new Date(a.created_at));
+    const resumable = getResumableSessions(candidates, date);
 
     if (resumable.length > 0) {
       const best = resumable[0];
@@ -517,10 +508,10 @@ const db = {
   },
 
   // Finish a session — mark as completed with duration
-  async finishSession(sessionId, durationMinutes) {
+  async finishSession(sessionId, durationMinutes, completedDate) {
     const { data, error } = await supabase
       .from('sessions')
-      .update({ status: 'completed', duration_minutes: durationMinutes })
+      .update({ status: 'completed', duration_minutes: durationMinutes, date: completedDate })
       .eq('id', sessionId)
       .select()
       .single();
@@ -3099,7 +3090,7 @@ export default function App() {
   const syncToDb = useCallback((exercise, setNum, reps, weight, band, rir, muscles) => {
     if (!currentSession) return Promise.reject(new Error("No active session; set was not saved."));
     setSyncStatus("saving...");
-    const saveKey = `${exercise}|${setNum}`;
+    const saveKey = getSetSaveKey(currentSession.id, exercise, setNum);
     const savePromise = db.logSet(currentSession.id, exercise, setNum, reps, weight, band, rir, muscles)
       .then(result => {
         if (!result) throw new Error("Supabase did not confirm the set save.");
@@ -3532,7 +3523,7 @@ export default function App() {
                   const mins = Math.round((Date.now() - (sessionStartRef.current || Date.now())) / 60000);
                   // Wait for all set writes that were started by the workout UI.
                   const saveResults = await Promise.allSettled(Array.from(pendingSetSavesRef.current));
-                  if (saveResults.some(result => result.status === "rejected") || failedSetSavesRef.current.size > 0) {
+                  if (saveResults.some(result => result.status === "rejected") || Array.from(failedSetSavesRef.current.keys()).some(key => key.startsWith(currentSession.id + "|"))) {
                     setSyncStatus("A set failed to save. Check connection and retry before finishing.");
                     return;
                   }
@@ -3548,15 +3539,11 @@ export default function App() {
                     setSyncStatus("Could not save feedback — check connection and try again");
                     return;
                   }
-                  const completedSession = await db.finishSession(currentSession.id, mins);
+                  const actualDate = localDate();
+                  const completedSession = await db.finishSession(currentSession.id, mins, actualDate);
                   if (!completedSession) {
                     setSyncStatus("Could not finish session — check connection and try again");
                     return;
-                  }
-                  // Fix date: update session date to actual completion date
-                  const actualDate = localDate();
-                  if (currentSession.date !== actualDate) {
-                    await db.updateSession(currentSession.id, { date: actualDate });
                   }
                   // Save performance data to localStorage for next-session weight/rep suggestions
                   saveSessionPerformance(allSets, sessionKey, week + 1, activeWeeks[week].rir, activeMeso.shortName);
