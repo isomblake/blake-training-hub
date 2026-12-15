@@ -1,7 +1,10 @@
 process.env.TZ = "America/Chicago";
 const assert = require("node:assert/strict");
-const { getSetSaveKey, getResumableSessions, getStartupRecoverySelection, hasFailedSetSavesForSession, settlePendingSetSaves, finishSessionAfterSetSaves } = require("../src/workoutSessionIntegrity.cjs");
+const { isSessionFinishing, getSetSaveKey, getResumableSessions, getStartupRecoverySelection, hasFailedSetSavesForSession, settlePendingSetSaves, finishSessionAfterSetSaves } = require("../src/workoutSessionIntegrity.cjs");
 
+assert.equal(isSessionFinishing("session-a", "session-a"), true);
+assert.equal(isSessionFinishing("session-a", "session-b"), false);
+assert.equal(isSessionFinishing(null, "session-a"), false);
 assert.equal(getSetSaveKey("session-a", "Bench Press", 4), "session-a|Bench Press|4");
 assert.notEqual(getSetSaveKey("session-a", "Bench Press", 4), getSetSaveKey("session-b", "Bench Press", 4));
 
@@ -103,6 +106,13 @@ assert.equal(hasFailedSetSavesForSession(["session-b|Bench Press|4"], "session-a
     finishSession: async () => null
   });
   assert.equal(finishFailure.status, "finish_failed");
+
+  const thrownFinishFailure = await finishSessionAfterSetSaves({
+    pendingSaves: [], failedSaveKeys: [], sessionId: "session-finish-throws",
+    updateFeedback: async () => ({ id: "session-finish-throws" }),
+    finishSession: async () => { throw new Error("network failure"); }
+  });
+  assert.equal(thrownFinishFailure.status, "finish_failed");
   console.log("Workout session integrity tests passed.");
 })().catch(error => {
   console.error(error);
