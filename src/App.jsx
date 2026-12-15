@@ -59,7 +59,7 @@ function getStartupRecoverySelection(activeSessions, recentSessions, mesoShortNa
   let expected = null;
   if (last) {
     const routineMatch = last.notes.match(/(Upper [AB]|Lower [AB])/);
-    const weekMatch = last.notes.match(/W(\\d+)D/);
+    const weekMatch = last.notes.match(/W(\d+)D/);
     const lastRoutineIndex = routineMatch ? routineOrder.indexOf(routineMatch[1]) : -1;
     const lastWeek = weekMatch ? parseInt(weekMatch[1], 10) : NaN;
     if (lastRoutineIndex >= 0 && Number.isFinite(lastWeek)) {
@@ -82,7 +82,7 @@ function getStartupRecoverySelection(activeSessions, recentSessions, mesoShortNa
   const matchingActive = expected
     ? resumable.find(session => {
         const routineMatch = session.notes.match(/(Upper [AB]|Lower [AB])/);
-        const weekMatch = session.notes.match(/W(\\d+)D/);
+        const weekMatch = session.notes.match(/W(\d+)D/);
         return routineMatch?.[1] === expected.routine &&
           weekMatch && parseInt(weekMatch[1], 10) === expected.weekNumber;
       })
@@ -92,7 +92,7 @@ function getStartupRecoverySelection(activeSessions, recentSessions, mesoShortNa
     return {
       source: "active",
       routineIndex: expected?.routineIndex ?? routineKeys.indexOf(matchingActive.notes.match(/(Upper [AB]|Lower [AB])/)?.[1]),
-      weekIndex: expected?.weekIndex ?? Math.max(0, parseInt(matchingActive.notes.match(/W(\\d+)D/)?.[1] || "1", 10) - 1),
+      weekIndex: expected?.weekIndex ?? Math.max(0, parseInt(matchingActive.notes.match(/W(\d+)D/)?.[1] || "1", 10) - 1),
       sessionId: matchingActive.id || null
     };
   }
@@ -3041,7 +3041,7 @@ export default function App() {
         const completedKeys = (recentSessions || [])
           .filter(session => session.status === "completed" && session.notes?.startsWith(activeMeso.shortName + "-"))
           .map(session => {
-            const match = session.notes.match(/^Meso \\d+-W(\\d+)D\\d-(Upper A|Lower A|Upper B|Lower B)/);
+            const match = session.notes.match(/^Meso \d+-W(\d+)D\d-(Upper A|Lower A|Upper B|Lower B)/);
             return match ? `${parseInt(match[1], 10)}|${match[2]}` : null;
           })
           .filter(Boolean);
