@@ -1,5 +1,9 @@
 // Pure helpers for workout session selection and save tracking.
 // Kept free of Supabase/React so the critical rules can be unit tested.
+function isSessionFinishing(finishingSessionId, sessionId) {
+  return !!sessionId && finishingSessionId === sessionId;
+}
+
 function getSetSaveKey(sessionId, exerciseName, setNumber) {
   return `${sessionId}|${exerciseName}|${setNumber}`;
 }
@@ -104,16 +108,27 @@ async function finishSessionAfterSetSaves({ pendingSaves, failedSaveKeys, sessio
     return { status: "set_save_failed" };
   }
 
-  const feedbackResult = await updateFeedback();
+  let feedbackResult;
+  try {
+    feedbackResult = await updateFeedback();
+  } catch (error) {
+    return { status: "feedback_save_failed", error };
+  }
   if (!feedbackResult) return { status: "feedback_save_failed" };
 
-  const finishResult = await finishSession();
+  let finishResult;
+  try {
+    finishResult = await finishSession();
+  } catch (error) {
+    return { status: "finish_failed", error };
+  }
   if (!finishResult) return { status: "finish_failed" };
 
   return { status: "completed", result: finishResult };
 }
 
 module.exports = {
+  isSessionFinishing,
   getSetSaveKey,
   getResumableSessions,
   getStartupRecoverySelection,
