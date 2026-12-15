@@ -507,6 +507,20 @@ const db = {
     return data || [];
   },
 
+  // Fetch active sessions independently of history date ordering. An old session
+  // date must not hide a workout that has recent set activity.
+  async getInProgressSessions(mesoShortName) {
+    const { data, error } = await supabase
+      .from('sessions')
+      .select('*, sets(id, created_at)')
+      .eq('status', 'in_progress')
+      .ilike('notes', `%${mesoShortName}%`)
+      .order('created_at', { ascending: false })
+      .limit(100);
+    if (error) throw error;
+    return data || [];
+  },
+
   // Finish a session — mark as completed with duration
   async finishSession(sessionId, durationMinutes, completedDate) {
     const { data, error } = await supabase
@@ -2886,7 +2900,7 @@ export default function App() {
   // Resume the most recently active in-progress workout before advancing history.
   // Session date can be old even when sets were just logged to that record.
   useEffect(() => {
-    db.getRecentSessions(20).then(sessions => {
+    db.getInProgressSessions(activeMeso.shortName).then(activeSessions => {
       const routineOrder = ["Upper A", "Lower A", "Upper B", "Lower B"];
       const cutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;
       const inProgress = sessions
@@ -2912,6 +2926,9 @@ export default function App() {
         return;
       }
 
+      // Only use the date-sorted history list to advance after confirming
+      // there is no recent active session. Active recovery is queried separately.
+      return db.getRecentSessions(20).then(sessions => {
       const completed = sessions.filter(s =>
         s.status === "completed" && s.notes && routineOrder.some(r => s.notes.includes(r))
         && s.notes.includes(activeMeso.shortName)
@@ -2932,7 +2949,8 @@ export default function App() {
         const weekIdx = targetWeek - 1;
         if (weekIdx >= 0 && weekIdx < activeWeeks.length) setWeek(weekIdx);
       }
-    }).catch(() => {});
+      });
+    }).catch(error => console.error("Active workout recovery check failed:", error));
   }, []);
 
   // One-time: rename exercise with degree symbol so DB matches app
