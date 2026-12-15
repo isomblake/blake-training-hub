@@ -2849,6 +2849,7 @@ export default function App() {
   const [timer, setTimer] = useState(null);
   const [timerKey, setTimerKey] = useState(0);
   const [loaded, setLoaded] = useState(false);
+  const [startupRecoveryComplete, setStartupRecoveryComplete] = useState(false);
   const [currentSession, setCurrentSession] = useState(null);
   const [syncStatus, setSyncStatus] = useState("");
   const [dbConnected, setDbConnected] = useState(false);
@@ -2950,7 +2951,8 @@ export default function App() {
         if (weekIdx >= 0 && weekIdx < activeWeeks.length) setWeek(weekIdx);
       }
       });
-    }).catch(error => console.error("Active workout recovery check failed:", error));
+    }).catch(error => console.error("Active workout recovery check failed:", error))
+      .finally(() => setStartupRecoveryComplete(true));
   }, []);
 
   // One-time: rename exercise with degree symbol so DB matches app
@@ -3052,6 +3054,9 @@ export default function App() {
 
   // Load session from Supabase on mount or when routine/week changes
   useEffect(() => {
+    // Do not create/load a session using default routine state before startup
+    // recovery has selected the correct active workout or next routine.
+    if (!startupRecoveryComplete) return;
     let cancelled = false;
     const loadSession = async () => {
       try {
@@ -3102,7 +3107,7 @@ export default function App() {
     };
     loadSession();
     return () => { cancelled = true; };
-  }, [today, rKey, week, sessionKey]);
+  }, [today, rKey, week, sessionKey, startupRecoveryComplete]);
 
   // Sync a set to Supabase
   const syncToDb = useCallback((exercise, setNum, reps, weight, band, rir, muscles) => {
