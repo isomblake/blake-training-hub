@@ -332,7 +332,7 @@ const db = {
     const mesoTag = routineKey.match(/^(Meso \d+)/)?.[1];
     let candidateQuery = supabase
       .from('sessions')
-      .select('*, sets(id)')
+      .select('*, sets(id, created_at)')
       .eq('week_number', weekNum)
       .eq('status', 'in_progress')
       .ilike('notes', `%${routineSuffix}%`);
@@ -345,12 +345,17 @@ const db = {
     cutoff.setDate(cutoff.getDate() - 7);
     const cutoffDate = `${cutoff.getFullYear()}-${String(cutoff.getMonth()+1).padStart(2,'0')}-${String(cutoff.getDate()).padStart(2,'0')}`;
     const resumable = (candidates || [])
-      .filter(c => c.date >= cutoffDate && c.date <= date)
-      .sort((a, b) => b.date.localeCompare(a.date) || new Date(b.created_at) - new Date(a.created_at));
+      .map(c => ({ ...c, lastSetActivity: (c.sets || []).reduce((latest, set) => Math.max(latest, set.created_at ? new Date(set.created_at).getTime() : 0), 0) }))
+      .filter(c => {
+        const activityDate = c.lastSetActivity ? new Date(c.lastSetActivity).toISOString().slice(0, 10) : null;
+        return c.date <= date && (c.date >= cutoffDate || (activityDate && activityDate >= cutoffDate));
+      })
+      .sort((a, b) => b.lastSetActivity - a.lastSetActivity || b.date.localeCompare(a.date) || new Date(b.created_at) - new Date(a.created_at));
 
     if (resumable.length > 0) {
       const best = resumable[0];
       delete best.sets;
+      delete best.lastSetActivity;
       return best;
     }
 
@@ -2873,36 +2878,54 @@ export default function App() {
   }, [skippedExercises, currentSession, sessionKey]);
 
 
-  // Auto-detect next routine based on last completed session (current meso only)
+  // Resume the most recently active in-progress workout before advancing history.
+  // Session date can be old even when sets were just logged to that record.
   useEffect(() => {
     db.getRecentSessions(20).then(sessions => {
       const routineOrder = ["Upper A", "Lower A", "Upper B", "Lower B"];
-      // Filter to current meso's completed sessions
+      const cutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;
+      const inProgress = sessions
+        .filter(s => s.status === "in_progress" && s.notes && s.notes.includes(activeMeso.shortName))
+        .map(s => ({
+          session: s,
+          lastActivity: (s.sets || []).reduce((latest, set) => Math.max(latest, set.created_at ? new Date(set.created_at).getTime() : 0), 0)
+        }))
+        .filter(item => item.lastActivity >= cutoff)
+        .sort((a, b) => b.lastActivity - a.lastActivity);
+      if (inProgress.length) {
+        const active = inProgress[0].session;
+        const match = active.notes.match(/(Upper [AB]|Lower [AB])/);
+        const weekMatch = active.notes.match(/W(\d+)D/);
+        if (match) {
+          const appIdx = activeRoutineKeys.indexOf(match[1]);
+          if (appIdx !== -1) setRoutine(appIdx);
+        }
+        if (weekMatch) {
+          const weekIdx = parseInt(weekMatch[1], 10) - 1;
+          if (weekIdx >= 0 && weekIdx < activeWeeks.length) setWeek(weekIdx);
+        }
+        return;
+      }
+
       const completed = sessions.filter(s =>
         s.status === "completed" && s.notes && routineOrder.some(r => s.notes.includes(r))
         && s.notes.includes(activeMeso.shortName)
       );
-      if (completed.length === 0) return;
+      if (!completed.length) return;
       const last = completed[0];
       const lastMatch = last.notes.match(/(Upper [AB]|Lower [AB])/);
       if (!lastMatch) return;
       const lastIdx = routineOrder.indexOf(lastMatch[1]);
       if (lastIdx === -1) return;
       const nextIdx = (lastIdx + 1) % routineOrder.length;
-      const nextKey = routineOrder[nextIdx];
-      const appIdx = activeRoutineKeys.indexOf(nextKey);
-      if (appIdx !== -1 && appIdx !== routine) setRoutine(appIdx);
-
-      // Extract week from last session notes (e.g. "Meso 1-W2D4-Lower B" → week 2)
+      const appIdx = activeRoutineKeys.indexOf(routineOrder[nextIdx]);
+      if (appIdx !== -1) setRoutine(appIdx);
       const weekMatch = last.notes.match(/W(\d+)D/);
       if (weekMatch) {
-        const lastWeek = parseInt(weekMatch[1]);
-        // If D4 was last (wrapping to D1), advance to next week
+        const lastWeek = parseInt(weekMatch[1], 10);
         const targetWeek = nextIdx === 0 ? lastWeek + 1 : lastWeek;
-        const weekIdx = targetWeek - 1; // 0-indexed
-        if (weekIdx >= 0 && weekIdx < activeWeeks.length && weekIdx !== week) {
-          setWeek(weekIdx);
-        }
+        const weekIdx = targetWeek - 1;
+        if (weekIdx >= 0 && weekIdx < activeWeeks.length) setWeek(weekIdx);
       }
     }).catch(() => {});
   }, []);
