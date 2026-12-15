@@ -44,7 +44,7 @@ function getStartupRecoverySelection(activeSessions, recentSessions, mesoShortNa
 
   if (active) {
     const routineMatch = active.notes.match(/(Upper [AB]|Lower [AB])/);
-    const weekMatch = active.notes.match(/W(\\d+)D/);
+    const weekMatch = active.notes.match(/W(\d+)D/);
     const routineIndex = routineMatch ? routineKeys.indexOf(routineMatch[1]) : -1;
     const parsedWeek = weekMatch ? parseInt(weekMatch[1], 10) - 1 : -1;
     return {
@@ -64,7 +64,7 @@ function getStartupRecoverySelection(activeSessions, recentSessions, mesoShortNa
   if (!last) return { source: "none", routineIndex: null, weekIndex: null, sessionId: null };
 
   const routineMatch = last.notes.match(/(Upper [AB]|Lower [AB])/);
-  const weekMatch = last.notes.match(/W(\\d+)D/);
+  const weekMatch = last.notes.match(/W(\d+)D/);
   if (!routineMatch) return { source: "none", routineIndex: null, weekIndex: null, sessionId: null };
   const lastIndex = routineOrder.indexOf(routineMatch[1]);
   if (lastIndex < 0) return { source: "none", routineIndex: null, weekIndex: null, sessionId: null };
