@@ -47,7 +47,18 @@ const historyRecovery = getStartupRecoverySelection(
   [{ id: "last-completed", status: "completed", notes: "Meso 6-W3D4-Lower B" }],
   "Meso 6", "2026-12-15", routineKeys, 5
 );
-assert.deepEqual(historyRecovery, { source: "history", routineIndex: 0, weekIndex: 3, sessionId: "last-completed" });
+assert.deepEqual(historyRecovery, { source: "active", routineIndex: 0, weekIndex: 3, sessionId: "empty" });
+
+const staleWrongWorkoutRecovery = getStartupRecoverySelection(
+  [
+    { id: "wrong-empty-w2d1", status: "in_progress", date: "2026-12-15", created_at: "2026-12-15T15:00:00Z", notes: "Meso 6-W2D1-Upper A", sets: [] }
+  ],
+  [
+    { id: "completed-w4d1", status: "completed", date: "2026-12-15", notes: "Meso 6-W4D1-Upper A", sets: [{ created_at: "2026-12-16T04:00:00Z" }] }
+  ],
+  "Meso 6", "2026-12-15", routineKeys, 5
+);
+assert.deepEqual(staleWrongWorkoutRecovery, { source: "history", routineIndex: 1, weekIndex: 3, sessionId: null }, "a stale empty session for the wrong workout must not override the next workout after completed history");
 
 const noRecovery = getStartupRecoverySelection([], [], "Meso 6", "2026-12-15", routineKeys, 5);
 assert.equal(noRecovery.source, "none");
