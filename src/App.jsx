@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { supabase } from "./supabaseClient";
 import AnalyticsDashboard from "./AnalyticsDashboard";
-const { getSetSaveKey, getStartupRecoverySelection, finishSessionAfterSetSaves } = require("./workoutSessionIntegrity.cjs");
+const { isSessionFinishing, getSetSaveKey, getStartupRecoverySelection, finishSessionAfterSetSaves } = require("./workoutSessionIntegrity.cjs");
 
 // === SOUND SYSTEM ===
 // iOS issue: AudioContext gets suspended when screen locks or app backgrounds.
@@ -3081,7 +3081,7 @@ export default function App() {
   // Sync a set to Supabase
   const syncToDb = useCallback((exercise, setNum, reps, weight, band, rir, muscles) => {
     if (!currentSession) return Promise.reject(new Error("No active session; set was not saved."));
-    if (finishingSessionIdRef.current === currentSession.id) {
+    if (isSessionFinishing(finishingSessionIdRef.current, currentSession.id)) {
       return Promise.reject(new Error("Session completion is in progress; set was not saved."));
     }
     setSyncStatus("saving...");
@@ -3514,7 +3514,7 @@ export default function App() {
                 ← Back to Edit
               </button>
               <button onClick={async () => {
-                  if (!currentSession || finishingSessionIdRef.current === currentSession.id) return;
+                  if (!currentSession || isSessionFinishing(finishingSessionIdRef.current, currentSession.id)) return;
                   // Freeze this session before taking the pending-save snapshot. The rest timer
                   // can otherwise submit another set while completion is awaiting existing saves.
                   finishingSessionIdRef.current = currentSession.id;
