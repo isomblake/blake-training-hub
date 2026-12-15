@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { supabase } from "./supabaseClient";
 import AnalyticsDashboard from "./AnalyticsDashboard";
-const { getSetSaveKey, getResumableSessions, hasFailedSetSavesForSession, settlePendingSetSaves } = require("./workoutSessionIntegrity.cjs");
+const { getSetSaveKey, getStartupRecoverySelection, hasFailedSetSavesForSession, settlePendingSetSaves } = require("./workoutSessionIntegrity.cjs");
 
 // === SOUND SYSTEM ===
 // iOS issue: AudioContext gets suspended when screen locks or app backgrounds.
@@ -2898,61 +2898,29 @@ export default function App() {
   }, [skippedExercises, currentSession, sessionKey]);
 
 
-  // Resume the most recently active in-progress workout before advancing history.
-  // Session date can be old even when sets were just logged to that record.
+  // Recover the intended workout before allowing the session-loading effect to run.
   useEffect(() => {
-    db.getInProgressSessions(activeMeso.shortName).then(activeSessions => {
-      const routineOrder = ["Upper A", "Lower A", "Upper B", "Lower B"];
-      const cutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;
-      const inProgress = activeSessions
-        .filter(s => s.status === "in_progress" && s.notes && s.notes.includes(activeMeso.shortName))
-        .map(s => ({
-          session: s,
-          lastActivity: (s.sets || []).reduce((latest, set) => Math.max(latest, set.created_at ? new Date(set.created_at).getTime() : 0), 0)
-        }))
-        .filter(item => item.lastActivity >= cutoff)
-        .sort((a, b) => b.lastActivity - a.lastActivity);
-      if (inProgress.length) {
-        const active = inProgress[0].session;
-        const match = active.notes.match(/(Upper [AB]|Lower [AB])/);
-        const weekMatch = active.notes.match(/W(\d+)D/);
-        if (match) {
-          const appIdx = activeRoutineKeys.indexOf(match[1]);
-          if (appIdx !== -1) setRoutine(appIdx);
+    const recover = async () => {
+      try {
+        const activeSessions = await db.getInProgressSessions(activeMeso.shortName);
+        let selection = getStartupRecoverySelection(
+          activeSessions, [], activeMeso.shortName, today, activeRoutineKeys, activeWeeks.length
+        );
+        if (selection.source !== "active") {
+          const recentSessions = await db.getRecentSessions(20);
+          selection = getStartupRecoverySelection(
+            activeSessions, recentSessions, activeMeso.shortName, today, activeRoutineKeys, activeWeeks.length
+          );
         }
-        if (weekMatch) {
-          const weekIdx = parseInt(weekMatch[1], 10) - 1;
-          if (weekIdx >= 0 && weekIdx < activeWeeks.length) setWeek(weekIdx);
-        }
-        return;
+        if (selection.routineIndex != null) setRoutine(selection.routineIndex);
+        if (selection.weekIndex != null) setWeek(selection.weekIndex);
+      } catch (error) {
+        console.error("Active workout recovery check failed:", error);
+      } finally {
+        setStartupRecoveryComplete(true);
       }
-
-      // Only use the date-sorted history list to advance after confirming
-      // there is no recent active session. Active recovery is queried separately.
-      return db.getRecentSessions(20).then(sessions => {
-      const completed = sessions.filter(s =>
-        s.status === "completed" && s.notes && routineOrder.some(r => s.notes.includes(r))
-        && s.notes.includes(activeMeso.shortName)
-      );
-      if (!completed.length) return;
-      const last = completed[0];
-      const lastMatch = last.notes.match(/(Upper [AB]|Lower [AB])/);
-      if (!lastMatch) return;
-      const lastIdx = routineOrder.indexOf(lastMatch[1]);
-      if (lastIdx === -1) return;
-      const nextIdx = (lastIdx + 1) % routineOrder.length;
-      const appIdx = activeRoutineKeys.indexOf(routineOrder[nextIdx]);
-      if (appIdx !== -1) setRoutine(appIdx);
-      const weekMatch = last.notes.match(/W(\d+)D/);
-      if (weekMatch) {
-        const lastWeek = parseInt(weekMatch[1], 10);
-        const targetWeek = nextIdx === 0 ? lastWeek + 1 : lastWeek;
-        const weekIdx = targetWeek - 1;
-        if (weekIdx >= 0 && weekIdx < activeWeeks.length) setWeek(weekIdx);
-      }
-      });
-    }).catch(error => console.error("Active workout recovery check failed:", error))
-      .finally(() => setStartupRecoveryComplete(true));
+    };
+    recover();
   }, []);
 
   // One-time: rename exercise with degree symbol so DB matches app
