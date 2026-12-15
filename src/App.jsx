@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { supabase } from "./supabaseClient";
 import AnalyticsDashboard from "./AnalyticsDashboard";
-const { isSessionFinishing, getSetSaveKey, getStartupRecoverySelection, finishSessionAfterSetSaves } = require("./workoutSessionIntegrity.cjs");
+const { isSessionFinishing, getSetSaveKey, getResumableSessions, getStartupRecoverySelection, finishSessionAfterSetSaves } = require("./workoutSessionIntegrity.cjs");
 
 // === SOUND SYSTEM ===
 // iOS issue: AudioContext gets suspended when screen locks or app backgrounds.
