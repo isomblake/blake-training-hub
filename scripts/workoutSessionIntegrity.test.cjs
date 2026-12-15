@@ -1,6 +1,6 @@
 process.env.TZ = "America/Chicago";
 const assert = require("node:assert/strict");
-const { getSetSaveKey, getResumableSessions, getStartupRecoverySelection, hasFailedSetSavesForSession, settlePendingSetSaves } = require("../src/workoutSessionIntegrity.cjs");
+const { getSetSaveKey, getResumableSessions, getStartupRecoverySelection, hasFailedSetSavesForSession, settlePendingSetSaves, finishSessionAfterSetSaves } = require("../src/workoutSessionIntegrity.cjs");
 
 assert.equal(getSetSaveKey("session-a", "Bench Press", 4), "session-a|Bench Press|4");
 assert.notEqual(getSetSaveKey("session-a", "Bench Press", 4), getSetSaveKey("session-b", "Bench Press", 4));
@@ -53,6 +53,56 @@ assert.equal(hasFailedSetSavesForSession(["session-b|Bench Press|4"], "session-a
 
   const failed = await settlePendingSetSaves([Promise.reject(new Error("save failed"))]);
   assert.equal(failed[0].status, "rejected");
+
+  // Session completion waits for an in-flight save before updating feedback or finishing.
+  let releaseInFlight;
+  const inFlight = new Promise(resolve => { releaseInFlight = resolve; });
+  const callOrder = [];
+  const completionPromise = finishSessionAfterSetSaves({
+    pendingSaves: new Set([inFlight]),
+    failedSaveKeys: [],
+    sessionId: "session-ok",
+    updateFeedback: async () => { callOrder.push("feedback"); return { id: "session-ok" }; },
+    finishSession: async () => { callOrder.push("finish"); return { id: "session-ok", status: "completed" }; }
+  });
+  await Promise.resolve();
+  assert.deepEqual(callOrder, [], "completion must wait while a set save is pending");
+  releaseInFlight({ id: "saved-set" });
+  const completion = await completionPromise;
+  assert.equal(completion.status, "completed");
+  assert.deepEqual(callOrder, ["feedback", "finish"]);
+
+  // A swallowed set-save error is still blocked by the session-scoped failure ledger.
+  const blockedCalls = [];
+  const blocked = await finishSessionAfterSetSaves({
+    pendingSaves: [],
+    failedSaveKeys: ["session-bad|Tricep Extension|4"],
+    sessionId: "session-bad",
+    updateFeedback: async () => { blockedCalls.push("feedback"); return true; },
+    finishSession: async () => { blockedCalls.push("finish"); return true; }
+  });
+  assert.equal(blocked.status, "set_save_failed");
+  assert.deepEqual(blockedCalls, [], "failed set saves must block both feedback update and completion");
+
+  // Feedback persistence must succeed before the session can be marked complete.
+  const feedbackFailure = await finishSessionAfterSetSaves({
+    pendingSaves: [],
+    failedSaveKeys: [],
+    sessionId: "session-feedback-fail",
+    updateFeedback: async () => null,
+    finishSession: async () => { throw new Error("must not finish"); }
+  });
+  assert.equal(feedbackFailure.status, "feedback_save_failed");
+
+  // A failed completion update must be reported rather than treated as success.
+  const finishFailure = await finishSessionAfterSetSaves({
+    pendingSaves: [],
+    failedSaveKeys: [],
+    sessionId: "session-finish-fail",
+    updateFeedback: async () => ({ id: "session-finish-fail" }),
+    finishSession: async () => null
+  });
+  assert.equal(finishFailure.status, "finish_failed");
   console.log("Workout session integrity tests passed.");
 })().catch(error => {
   console.error(error);
