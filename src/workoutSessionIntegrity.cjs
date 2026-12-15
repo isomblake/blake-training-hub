@@ -95,10 +95,29 @@ async function settlePendingSetSaves(pendingSaves) {
   return Promise.allSettled(Array.from(pendingSaves || []));
 }
 
+async function finishSessionAfterSetSaves({ pendingSaves, failedSaveKeys, sessionId, updateFeedback, finishSession }) {
+  const saveResults = await settlePendingSetSaves(pendingSaves);
+  if (
+    saveResults.some(result => result.status === "rejected") ||
+    hasFailedSetSavesForSession(failedSaveKeys, sessionId)
+  ) {
+    return { status: "set_save_failed" };
+  }
+
+  const feedbackResult = await updateFeedback();
+  if (!feedbackResult) return { status: "feedback_save_failed" };
+
+  const finishResult = await finishSession();
+  if (!finishResult) return { status: "finish_failed" };
+
+  return { status: "completed", result: finishResult };
+}
+
 module.exports = {
   getSetSaveKey,
   getResumableSessions,
   getStartupRecoverySelection,
   hasFailedSetSavesForSession,
-  settlePendingSetSaves
+  settlePendingSetSaves,
+  finishSessionAfterSetSaves
 };
