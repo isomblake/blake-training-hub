@@ -35,6 +35,57 @@ function getResumableSessions(candidates, date, days = 7) {
     );
 }
 
+function getStartupRecoverySelection(activeSessions, recentSessions, mesoShortName, date, routineKeys, weekCount) {
+  const routineOrder = ["Upper A", "Lower A", "Upper B", "Lower B"];
+  const active = getResumableSessions(
+    (activeSessions || []).filter(session => session.notes && session.notes.includes(mesoShortName)),
+    date
+  )[0];
+
+  if (active) {
+    const routineMatch = active.notes.match(/(Upper [AB]|Lower [AB])/);
+    const weekMatch = active.notes.match(/W(\\d+)D/);
+    const routineIndex = routineMatch ? routineKeys.indexOf(routineMatch[1]) : -1;
+    const parsedWeek = weekMatch ? parseInt(weekMatch[1], 10) - 1 : -1;
+    return {
+      source: "active",
+      routineIndex: routineIndex >= 0 ? routineIndex : null,
+      weekIndex: parsedWeek >= 0 && parsedWeek < weekCount ? parsedWeek : null,
+      sessionId: active.id
+    };
+  }
+
+  const completed = (recentSessions || []).filter(session =>
+    session.status === "completed" && session.notes &&
+    routineOrder.some(routine => session.notes.includes(routine)) &&
+    session.notes.includes(mesoShortName)
+  );
+  const last = completed[0];
+  if (!last) return { source: "none", routineIndex: null, weekIndex: null, sessionId: null };
+
+  const routineMatch = last.notes.match(/(Upper [AB]|Lower [AB])/);
+  const weekMatch = last.notes.match(/W(\\d+)D/);
+  if (!routineMatch) return { source: "none", routineIndex: null, weekIndex: null, sessionId: null };
+  const lastIndex = routineOrder.indexOf(routineMatch[1]);
+  if (lastIndex < 0) return { source: "none", routineIndex: null, weekIndex: null, sessionId: null };
+
+  const nextRoutine = routineOrder[(lastIndex + 1) % routineOrder.length];
+  const routineIndex = routineKeys.indexOf(nextRoutine);
+  let weekIndex = null;
+  if (weekMatch) {
+    const lastWeek = parseInt(weekMatch[1], 10);
+    const targetWeek = lastIndex === routineOrder.length - 1 ? lastWeek + 1 : lastWeek;
+    const candidateWeek = targetWeek - 1;
+    if (candidateWeek >= 0 && candidateWeek < weekCount) weekIndex = candidateWeek;
+  }
+  return {
+    source: "history",
+    routineIndex: routineIndex >= 0 ? routineIndex : null,
+    weekIndex,
+    sessionId: last.id || null
+  };
+}
+
 function hasFailedSetSavesForSession(failedSaveKeys, sessionId) {
   const prefix = `${sessionId}|`;
   return Array.from(failedSaveKeys || []).some(key => key.startsWith(prefix));
