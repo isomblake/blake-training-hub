@@ -21,17 +21,18 @@ function getResumableSessions(candidates, date, days = 7) {
 
   return (candidates || [])
     .filter(session => session && session.status === "in_progress" && session.date && session.date <= date)
-    .map(session => ({
-      ...session,
-      lastSetActivity: (session.sets || []).reduce(
+    .map(session => {
+      const lastSetActivity = (session.sets || []).reduce(
         (latest, set) => Math.max(latest, set.created_at ? new Date(set.created_at).getTime() : 0), 0
-      )
-    }))
-    .filter(session => {
-      // Require actual recent set activity. A merely recent empty session is not enough
-      // evidence that it is the workout the user intends to resume.
-      return session.lastSetActivity >= cutoffTime && session.lastSetActivity < endTime;
+      );
+      // A same-day session with no sets is still resumable. Otherwise a page reload
+      // creates a duplicate because the new session has no set activity yet.
+      const activity = lastSetActivity || (
+        session.date === date && session.created_at ? new Date(session.created_at).getTime() : 0
+      );
+      return { ...session, lastSetActivity: activity };
     })
+    .filter(session => session.lastSetActivity >= cutoffTime && session.lastSetActivity < endTime)
     .sort((a, b) =>
       b.lastSetActivity - a.lastSetActivity ||
       b.date.localeCompare(a.date) ||
