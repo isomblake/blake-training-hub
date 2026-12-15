@@ -448,22 +448,23 @@ const db = {
     }
   },
 
-  // Delete a set
+  // Delete a set and surface failures so session completion cannot hide them.
   async deleteSet(sessionId, exerciseName, setNumber) {
-    const { data: ex } = await supabase
+    const { data: ex, error: exerciseError } = await supabase
       .from('exercises')
       .select('id')
       .eq('name', exerciseName)
       .single();
-    
-    if (!ex) return;
+    if (exerciseError) throw exerciseError;
+    if (!ex) throw new Error(`Exercise not found while deleting set: ${exerciseName}`);
 
-    await supabase
+    const { error } = await supabase
       .from('sets')
       .delete()
       .eq('session_id', sessionId)
       .eq('exercise_id', ex.id)
       .eq('set_number', setNumber);
+    if (error) throw error;
   },
 
   // Load all sets for a session
@@ -3105,14 +3106,28 @@ export default function App() {
     return savePromise;
   }, [currentSession]);
 
-  // Delete a set from Supabase
-  const deleteFromDb = useCallback(async (exercise, setNum) => {
-    if (!currentSession) return;
-    try {
-      await db.deleteSet(currentSession.id, exercise, setNum);
-    } catch (e) {
-      console.error('Delete error:', e);
+  // Track deletes in the same integrity ledger as set writes. Completion must wait
+  // for a delete and must not mark the workout complete if the delete failed.
+  const deleteFromDb = useCallback((exercise, setNum) => {
+    if (!currentSession) return Promise.reject(new Error("No active session; set was not deleted."));
+    if (isSessionFinishing(finishingSessionIdRef.current, currentSession.id)) {
+      return Promise.reject(new Error("Session completion is in progress; set was not deleted."));
     }
+    const saveKey = getSetSaveKey(currentSession.id, exercise, setNum);
+    const deletePromise = db.deleteSet(currentSession.id, exercise, setNum)
+      .then(result => {
+        failedSetSavesRef.current.delete(saveKey);
+        return result;
+      })
+      .catch(error => {
+        failedSetSavesRef.current.set(saveKey, error);
+        setSyncStatus("Set deletion failed — retry before finishing");
+        console.error("Delete error:", error);
+        return null;
+      });
+    pendingSetSavesRef.current.add(deletePromise);
+    deletePromise.finally(() => pendingSetSavesRef.current.delete(deletePromise)).catch(() => {});
+    return deletePromise;
   }, [currentSession]);
 
   const saveToStorage = useCallback(() => {}, []);
