@@ -326,11 +326,15 @@ function playRestBeep() {
 const db = {
   // Create or find a session for today's routine
   async getOrCreateSession(date, routineKey, weekNum, rir) {
+    // Diagnostic phase markers identify the exact failing operation.
+    let lookupStage = "routine parsing";
+    try {
     // Only resume a recent in-progress occurrence of this exact programmed workout.
     // Completed sessions and stale in-progress sessions must never be reused.
     const routineMatch = routineKey.match(/(Upper [AB]|Lower [AB])/);
     const routineSuffix = routineMatch ? routineMatch[1] : routineKey;
     const mesoTag = routineKey.match(/^(Meso \d+)/)?.[1];
+    lookupStage = "building Supabase query";
     let candidateQuery = supabase
       .from('sessions')
       .select('*, sets(id, created_at)')
@@ -338,9 +342,12 @@ const db = {
       .eq('status', 'in_progress')
       .ilike('notes', `%${routineSuffix}%`);
     if (mesoTag) candidateQuery = candidateQuery.ilike('notes', `${mesoTag}%`);
+    lookupStage = "executing Supabase query";
     const { data: candidates, error: candidateError } = await candidateQuery;
     if (candidateError) throw candidateError;
 
+    lookupStage = `selecting resumable sessions (helper type: ${typeof getResumableSessions})`;
+    if (typeof getResumableSessions !== "function") throw new Error("getResumableSessions export is unavailable");
     const resumable = getResumableSessions(candidates, date);
 
     if (resumable.length > 0) {
@@ -373,6 +380,9 @@ const db = {
       throw error;
     }
     return data;
+    } catch (error) {
+      throw new Error(`${lookupStage}: ${error?.message || String(error)}`);
+    }
   },
 
   // Log a set to the database
