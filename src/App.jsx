@@ -326,52 +326,61 @@ function playRestBeep() {
 const db = {
   // Create or find a session for today's routine
   async getOrCreateSession(date, routineKey, weekNum, rir) {
-    // Only resume a recent in-progress occurrence of this exact programmed workout.
-    // Completed sessions and stale in-progress sessions must never be reused.
+    // Extract routine suffix (Upper A, Lower B, etc.) from key for flexible matching
+    // routineKey looks like "Meso 0-W1D1-Upper A" or legacy "W1-Upper A"
     const routineMatch = routineKey.match(/(Upper [AB]|Lower [AB])/);
     const routineSuffix = routineMatch ? routineMatch[1] : routineKey;
+
+    // Look across today AND yesterday (UTC drift safety) for matching sessions
+    const yest = new Date(date + 'T12:00:00');
+    yest.setDate(yest.getDate() - 1);
+    const yestStr = `${yest.getFullYear()}-${String(yest.getMonth()+1).padStart(2,'0')}-${String(yest.getDate()).padStart(2,'0')}`;
+
+    // Find ALL matching sessions across today + yesterday for this routine + week
+    // Search both new format (Meso 0-W1D1-Upper A) and legacy (W1-Upper A)
     const mesoTag = routineKey.match(/^(Meso \d+)/)?.[1];
     let candidateQuery = supabase
       .from('sessions')
-      .select('*, sets(id, created_at)')
+      .select('*, sets(id)')
       .eq('week_number', weekNum)
-      .eq('status', 'in_progress')
       .ilike('notes', `%${routineSuffix}%`);
     if (mesoTag) candidateQuery = candidateQuery.ilike('notes', `${mesoTag}%`);
-    const { data: candidates, error: candidateError } = await candidateQuery;
-    if (candidateError) throw candidateError;
+    const { data: candidates } = await candidateQuery;
 
-    const resumable = getResumableSessions(candidates, date);
-
-    if (resumable.length > 0) {
-      const best = resumable[0];
-      // The session may have been created under an earlier date by the old
-      // lookup behavior. When its sets show recent activity, keep its history
-      // date aligned with the date on which it is being resumed.
-      if (best.date !== date) {
-        const { data: refreshed, error: dateError } = await supabase
-          .from('sessions')
-          .update({ date })
-          .eq('id', best.id)
-          .select()
-          .single();
-        if (dateError) throw dateError;
-        Object.assign(best, refreshed);
+    if (candidates && candidates.length > 0) {
+      // Prefer today's session; only reuse older session if today has none
+      const todaySessions = candidates.filter(c => c.date === date);
+      const pool = todaySessions.length > 0 ? todaySessions : candidates;
+      const sorted = [...pool].sort((a, b) => {
+        const aCount = a.sets?.length || 0;
+        const bCount = b.sets?.length || 0;
+        if (bCount !== aCount) return bCount - aCount;
+        return new Date(b.created_at) - new Date(a.created_at);
+      });
+      const best = sorted[0];
+      // Upgrade legacy notes to new format
+      if (!best.notes.includes('Meso')) {
+        await supabase.from('sessions').update({ notes: routineKey }).eq('id', best.id);
       }
+      // Strip the sets array we joined for the count
       delete best.sets;
-      delete best.lastSetActivity;
       return best;
     }
 
+    // Create new session
     const { data, error } = await supabase
       .from('sessions')
-      .insert({ date, week_number: weekNum, rir, status: 'in_progress', notes: routineKey })
+      .insert({
+        date,
+        week_number: weekNum,
+        rir,
+        status: 'in_progress',
+        notes: routineKey
+      })
       .select()
       .single();
-    if (error) {
-      console.error('Session create error:', error);
-      throw error;
-    }
+    
+    if (error) console.error('Session create error:', error);
     return data;
   },
 
@@ -2856,7 +2865,6 @@ export default function App() {
   const [timer, setTimer] = useState(null);
   const [timerKey, setTimerKey] = useState(0);
   const [loaded, setLoaded] = useState(false);
-  const [startupRecoveryComplete, setStartupRecoveryComplete] = useState(false);
   const [currentSession, setCurrentSession] = useState(null);
   const [syncStatus, setSyncStatus] = useState("");
   const [dbConnected, setDbConnected] = useState(false);
@@ -2906,30 +2914,40 @@ export default function App() {
   }, [skippedExercises, currentSession, sessionKey]);
 
 
-  // Recover the intended workout before allowing the session-loading effect to run.
+  // Auto-detect next routine based on last completed session (current meso only)
   useEffect(() => {
-    const recover = async () => {
-      try {
-        const activeSessions = await db.getInProgressSessions(activeMeso.shortName);
-        let selection = getStartupRecoverySelection(
-          activeSessions, [], activeMeso.shortName, today, activeRoutineKeys, activeWeeks.length
-        );
-        if (selection.source !== "active") {
-          const recentSessions = await db.getRecentSessions(20);
-          selection = getStartupRecoverySelection(
-            activeSessions, recentSessions, activeMeso.shortName, today, activeRoutineKeys, activeWeeks.length
-          );
+    db.getRecentSessions(20).then(sessions => {
+      const routineOrder = ["Upper A", "Lower A", "Upper B", "Lower B"];
+      // Filter to current meso's completed sessions
+      const completed = sessions.filter(s =>
+        s.status === "completed" && s.notes && routineOrder.some(r => s.notes.includes(r))
+        && s.notes.includes(activeMeso.shortName)
+      );
+      if (completed.length === 0) return;
+      const last = completed[0];
+      const lastMatch = last.notes.match(/(Upper [AB]|Lower [AB])/);
+      if (!lastMatch) return;
+      const lastIdx = routineOrder.indexOf(lastMatch[1]);
+      if (lastIdx === -1) return;
+      const nextIdx = (lastIdx + 1) % routineOrder.length;
+      const nextKey = routineOrder[nextIdx];
+      const appIdx = activeRoutineKeys.indexOf(nextKey);
+      if (appIdx !== -1 && appIdx !== routine) setRoutine(appIdx);
+
+      // Extract week from last session notes (e.g. "Meso 1-W2D4-Lower B" → week 2)
+      const weekMatch = last.notes.match(/W(\d+)D/);
+      if (weekMatch) {
+        const lastWeek = parseInt(weekMatch[1]);
+        // If D4 was last (wrapping to D1), advance to next week
+        const targetWeek = nextIdx === 0 ? lastWeek + 1 : lastWeek;
+        const weekIdx = targetWeek - 1; // 0-indexed
+        if (weekIdx >= 0 && weekIdx < activeWeeks.length && weekIdx !== week) {
+          setWeek(weekIdx);
         }
-        if (selection.routineIndex != null) setRoutine(selection.routineIndex);
-        if (selection.weekIndex != null) setWeek(selection.weekIndex);
-      } catch (error) {
-        console.error("Active workout recovery check failed:", error);
-      } finally {
-        setStartupRecoveryComplete(true);
       }
-    };
-    recover();
+    }).catch(() => {});
   }, []);
+
 
   // One-time: rename exercise with degree symbol so DB matches app
   useEffect(() => {
@@ -3030,9 +3048,6 @@ export default function App() {
 
   // Load session from Supabase on mount or when routine/week changes
   useEffect(() => {
-    // Do not create/load a session using default routine state before startup
-    // recovery has selected the correct active workout or next routine.
-    if (!startupRecoveryComplete) return;
     let cancelled = false;
     const loadSession = async () => {
       try {
@@ -3086,7 +3101,7 @@ export default function App() {
     };
     loadSession();
     return () => { cancelled = true; };
-  }, [today, rKey, week, sessionKey, startupRecoveryComplete]);
+  }, [today, rKey, week, sessionKey]);
 
   // Sync a set to Supabase
   const syncToDb = useCallback((exercise, setNum, reps, weight, band, rir, muscles) => {
