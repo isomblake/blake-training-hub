@@ -35,4 +35,18 @@ function getResumableSessions(candidates, date, days = 7) {
     );
 }
 
-module.exports = { getSetSaveKey, getResumableSessions };
+function hasFailedSetSavesForSession(failedSaveKeys, sessionId) {
+  const prefix = `${sessionId}|`;
+  return Array.from(failedSaveKeys || []).some(key => key.startsWith(prefix));
+}
+
+async function settlePendingSetSaves(pendingSaves) {
+  return Promise.allSettled(Array.from(pendingSaves || []));
+}
+
+module.exports = {
+  getSetSaveKey,
+  getResumableSessions,
+  hasFailedSetSavesForSession,
+  settlePendingSetSaves
+};
