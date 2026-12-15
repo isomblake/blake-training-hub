@@ -7,7 +7,9 @@ on:
   pull_request:
     paths:
       - "src/trainingAnalysis.js"
+      - "src/trainingEvaluator.js"
       - "scripts/trainingAnalysis.test.cjs"
+      - "scripts/trainingEvaluator.test.cjs"
       - ".github/workflows/training-analysis-tests.yml"
   workflow_dispatch:
 
@@ -22,4 +24,4 @@ jobs:
         with:
           node-version: 20
       - name: Run deterministic analysis tests
-        run: node --test scripts/trainingAnalysis.test.cjs
+        run: node --test scripts/trainingAnalysis.test.cjs scripts/trainingEvaluator.test.cjs
