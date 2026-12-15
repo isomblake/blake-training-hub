@@ -378,26 +378,25 @@ const db = {
   // Log a set to the database
   async logSet(sessionId, exerciseName, setNumber, reps, weight, band, rir, muscles) {
     // Find exercise, auto-creating if missing so new meso exercises are never lost
-    let { data: ex } = await supabase
+    const { data: ex, error: exerciseLookupError } = await supabase
       .from('exercises')
       .select('id')
       .eq('name', exerciseName)
-      .single();
+      .maybeSingle();
+    if (exerciseLookupError) throw exerciseLookupError;
 
-    if (!ex) {
+    let exercise = ex;
+    if (!exercise) {
       const cableRatio = /^Cable /i.test(exerciseName) ? 2 : 1;
       const muscleGroup = muscles ? muscles.split(/\s*[·,]\s*/)[0].trim() : null;
-      const { data: created } = await supabase
+      const { data: created, error: exerciseCreateError } = await supabase
         .from('exercises')
         .insert({ name: exerciseName, cable_ratio: cableRatio, muscle_group: muscleGroup })
         .select('id')
         .single();
-      ex = created;
-    }
-
-    if (!ex) {
-      console.error('Exercise save failed:', exerciseName);
-      return null;
+      if (exerciseCreateError) throw exerciseCreateError;
+      if (!created) throw new Error('Exercise insert returned no saved row');
+      exercise = created;
     }
 
     const parts = [];
@@ -406,12 +405,13 @@ const db = {
     const notes = parts.length > 0 ? parts.join('|') : null;
 
     // Upsert the set (update if exists, insert if not)
-    const { data: existingSets } = await supabase
+    const { data: existingSets, error: existingSetsError } = await supabase
       .from('sets')
       .select('id')
       .eq('session_id', sessionId)
-      .eq('exercise_id', ex.id)
+      .eq('exercise_id', exercise.id)
       .eq('set_number', setNumber);
+    if (existingSetsError) throw existingSetsError;
 
     if (existingSets && existingSets.length > 0) {
       const { data, error } = await supabase
@@ -431,7 +431,7 @@ const db = {
         .from('sets')
         .insert({
           session_id: sessionId,
-          exercise_id: ex.id,
+          exercise_id: exercise.id,
           set_number: setNumber,
           reps,
           weight,
