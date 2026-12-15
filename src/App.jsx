@@ -41,49 +41,66 @@ function getResumableSessions(candidates, date, days = 7) {
 }
 function getStartupRecoverySelection(activeSessions, recentSessions, mesoShortName, date, routineKeys, weekCount) {
   const routineOrder = ["Upper A", "Lower A", "Upper B", "Lower B"];
-  const active = getResumableSessions(
-    (activeSessions || []).filter(session => session.notes && session.notes.includes(mesoShortName)),
+  const matchingCompleted = (recentSessions || [])
+    .filter(session => session.status === "completed" && session.notes &&
+      session.notes.startsWith(mesoShortName + "-") &&
+      routineOrder.some(routine => session.notes.includes(routine)))
+    .sort((a, b) => {
+      const dateOrder = String(b.date || "").localeCompare(String(a.date || ""));
+      if (dateOrder) return dateOrder;
+      const activity = session => Math.max(
+        new Date(session.created_at || 0).getTime(),
+        ...(session.sets || []).map(set => new Date(set.created_at || 0).getTime())
+      );
+      return activity(b) - activity(a);
+    });
+  const last = matchingCompleted[0] || null;
+
+  let expected = null;
+  if (last) {
+    const routineMatch = last.notes.match(/(Upper [AB]|Lower [AB])/);
+    const weekMatch = last.notes.match(/W(\\d+)D/);
+    const lastRoutineIndex = routineMatch ? routineOrder.indexOf(routineMatch[1]) : -1;
+    const lastWeek = weekMatch ? parseInt(weekMatch[1], 10) : NaN;
+    if (lastRoutineIndex >= 0 && Number.isFinite(lastWeek)) {
+      const nextRoutineIndex = (lastRoutineIndex + 1) % routineOrder.length;
+      const nextWeek = lastWeek + (nextRoutineIndex === 0 ? 1 : 0);
+      const routineIndex = routineKeys.indexOf(routineOrder[nextRoutineIndex]);
+      const weekIndex = nextWeek - 1;
+      if (routineIndex >= 0 && weekIndex >= 0 && weekIndex < weekCount) {
+        expected = { routineIndex, weekIndex, routine: routineOrder[nextRoutineIndex], weekNumber: nextWeek };
+      }
+    }
+  }
+
+  // Resume an active session only when it matches the next expected workout.
+  // Stale empty sessions from earlier bad startups must not override completed progress.
+  const resumable = getResumableSessions(
+    (activeSessions || []).filter(session => session.notes && session.notes.startsWith(mesoShortName + "-")),
     date
-  )[0];
-  if (active) {
-    const routineMatch = active.notes.match(/(Upper [AB]|Lower [AB])/);
-    const weekMatch = active.notes.match(/W(\d+)D/);
-    const routineIndex = routineMatch ? routineKeys.indexOf(routineMatch[1]) : -1;
-    const parsedWeek = weekMatch ? parseInt(weekMatch[1], 10) - 1 : -1;
+  );
+  const matchingActive = expected
+    ? resumable.find(session => {
+        const routineMatch = session.notes.match(/(Upper [AB]|Lower [AB])/);
+        const weekMatch = session.notes.match(/W(\\d+)D/);
+        return routineMatch?.[1] === expected.routine &&
+          weekMatch && parseInt(weekMatch[1], 10) === expected.weekNumber;
+      })
+    : resumable[0];
+
+  if (matchingActive) {
     return {
       source: "active",
-      routineIndex: routineIndex >= 0 ? routineIndex : null,
-      weekIndex: parsedWeek >= 0 && parsedWeek < weekCount ? parsedWeek : null,
-      sessionId: active.id
+      routineIndex: expected?.routineIndex ?? routineKeys.indexOf(matchingActive.notes.match(/(Upper [AB]|Lower [AB])/)?.[1]),
+      weekIndex: expected?.weekIndex ?? Math.max(0, parseInt(matchingActive.notes.match(/W(\\d+)D/)?.[1] || "1", 10) - 1),
+      sessionId: matchingActive.id || null
     };
   }
-  const completed = (recentSessions || []).filter(session =>
-    session.status === "completed" && session.notes &&
-    routineOrder.some(routine => session.notes.includes(routine)) &&
-    session.notes.includes(mesoShortName)
-  );
-  const last = completed[0];
-  if (!last) return { source: "none", routineIndex: null, weekIndex: null, sessionId: null };
-  const routineMatch = last.notes.match(/(Upper [AB]|Lower [AB])/);
-  const weekMatch = last.notes.match(/W(\d+)D/);
-  if (!routineMatch) return { source: "none", routineIndex: null, weekIndex: null, sessionId: null };
-  const lastIndex = routineOrder.indexOf(routineMatch[1]);
-  if (lastIndex < 0) return { source: "none", routineIndex: null, weekIndex: null, sessionId: null };
-  const nextRoutine = routineOrder[(lastIndex + 1) % routineOrder.length];
-  const routineIndex = routineKeys.indexOf(nextRoutine);
-  let weekIndex = null;
-  if (weekMatch) {
-    const lastWeek = parseInt(weekMatch[1], 10);
-    const targetWeek = lastIndex === routineOrder.length - 1 ? lastWeek + 1 : lastWeek;
-    const candidateWeek = targetWeek - 1;
-    if (candidateWeek >= 0 && candidateWeek < weekCount) weekIndex = candidateWeek;
+
+  if (expected) {
+    return { source: "history", routineIndex: expected.routineIndex, weekIndex: expected.weekIndex, sessionId: null };
   }
-  return {
-    source: "history",
-    routineIndex: routineIndex >= 0 ? routineIndex : null,
-    weekIndex,
-    sessionId: last.id || null
-  };
+  return { source: "none", routineIndex: null, weekIndex: null, sessionId: null };
 }
 function hasFailedSetSavesForSession(failedSaveKeys, sessionId) {
   const prefix = `${sessionId}|`;
@@ -2956,6 +2973,7 @@ export default function App() {
     return 0;
   });
   const [week, setWeek] = useState(0);
+  const [completedWorkoutKeys, setCompletedWorkoutKeys] = useState([]);
   const [allSets, setAllSets] = useState({});
   const [showExport, setShowExport] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -3012,20 +3030,26 @@ export default function App() {
   }, [skippedExercises, currentSession, sessionKey]);
 
 
-  // Recover the intended workout before allowing the session-loading effect to run.
+  // Recover completed progress first, then resume only a matching next-workout session.
   useEffect(() => {
     const recover = async () => {
       try {
-        const activeSessions = await db.getInProgressSessions(activeMeso.shortName);
-        let selection = getStartupRecoverySelection(
-          activeSessions, [], activeMeso.shortName, today, activeRoutineKeys, activeWeeks.length
+        const [activeSessions, recentSessions] = await Promise.all([
+          db.getInProgressSessions(activeMeso.shortName),
+          db.getRecentSessions(200)
+        ]);
+        const completedKeys = (recentSessions || [])
+          .filter(session => session.status === "completed" && session.notes?.startsWith(activeMeso.shortName + "-"))
+          .map(session => {
+            const match = session.notes.match(/^Meso \\d+-W(\\d+)D\\d-(Upper A|Lower A|Upper B|Lower B)/);
+            return match ? `${parseInt(match[1], 10)}|${match[2]}` : null;
+          })
+          .filter(Boolean);
+        setCompletedWorkoutKeys([...new Set(completedKeys)]);
+
+        const selection = getStartupRecoverySelection(
+          activeSessions, recentSessions, activeMeso.shortName, today, activeRoutineKeys, activeWeeks.length
         );
-        if (selection.source !== "active") {
-          const recentSessions = await db.getRecentSessions(20);
-          selection = getStartupRecoverySelection(
-            activeSessions, recentSessions, activeMeso.shortName, today, activeRoutineKeys, activeWeeks.length
-          );
-        }
         if (selection.routineIndex != null) setRoutine(selection.routineIndex);
         if (selection.weekIndex != null) setWeek(selection.weekIndex);
       } catch (error) {
@@ -3036,7 +3060,6 @@ export default function App() {
     };
     recover();
   }, []);
-
   // One-time: rename exercise with degree symbol so DB matches app
   useEffect(() => {
     supabase.from('exercises').update({ name: 'Smith Incline Press' }).eq('name', 'Smith Incline Press (30°)').then(() => {});
@@ -3493,22 +3516,30 @@ export default function App() {
       {loaded && (<>
         {/* Routine tabs */}
         <div style={{ display: "flex", gap: 4, marginBottom: 6, position: "sticky", top: 0, background: C.bg, zIndex: 10, paddingBottom: 4 }}>
-          {activeRoutineKeys.map((k, i) => (
-            <button key={k} onClick={() => setRoutine(i)}
-              style={{ flex: 1, padding: "7px 2px", borderRadius: 8, border: `1px solid ${i === routine ? C.blu : C.bdr}`, background: i === routine ? C.blu + "22" : C.card, color: i === routine ? C.blu : C.mut, fontSize: 11, fontWeight: 700, cursor: "pointer", textAlign: "center" }}>
-              {k}<br /><span style={{ fontSize: 8 }}>{activeRoutines[k].day}</span>
-            </button>
-          ))}
+          {activeRoutineKeys.map((k, i) => {
+            const complete = completedWorkoutKeys.includes(`${week + 1}|${k}`);
+            const active = i === routine;
+            return (
+              <button key={k} onClick={() => setRoutine(i)}
+                style={{ flex: 1, padding: "7px 2px", borderRadius: 8, border: `1px solid ${active ? C.blu : complete ? C.grn : C.bdr}`, background: active ? C.blu + "22" : complete ? C.grn + "11" : C.card, color: active ? C.blu : complete ? C.grn : C.mut, fontSize: 11, fontWeight: 700, cursor: "pointer", textAlign: "center" }}>
+                {k}{complete ? " ✓" : ""}<br /><span style={{ fontSize: 8 }}>{activeRoutines[k].day}</span>
+              </button>
+            );
+          })}
         </div>
 
         {/* Week selector */}
         <div style={{ display: "flex", gap: 3, marginBottom: 8 }}>
-          {activeWeeks.map((w, i) => (
-            <button key={i} onClick={() => setWeek(i)}
-              style={{ flex: 1, padding: "4px 2px", borderRadius: 6, border: `1px solid ${i === week ? C.pur : C.bdr}`, background: i === week ? C.pur + "22" : "transparent", color: i === week ? C.pur : C.mut, fontSize: 10, fontWeight: 600, cursor: "pointer" }}>
-              {w.deload ? (activeMeso.id === "sculpted-strength" ? "W9 DL" : "DL") : `W${i + 1}`}
-            </button>
-          ))}
+          {activeWeeks.map((w, i) => {
+            const complete = activeRoutineKeys.every(k => completedWorkoutKeys.includes(`${i + 1}|${k}`));
+            const active = i === week;
+            return (
+              <button key={i} onClick={() => setWeek(i)}
+                style={{ flex: 1, padding: "4px 2px", borderRadius: 6, border: `1px solid ${active ? C.pur : complete ? C.grn : C.bdr}`, background: active ? C.pur + "22" : complete ? C.grn + "11" : "transparent", color: active ? C.pur : complete ? C.grn : C.mut, fontSize: 10, fontWeight: 600, cursor: "pointer" }}>
+                {w.deload ? (activeMeso.id === "sculpted-strength" ? "W9 DL" : "DL") : `W${i + 1}`}{complete ? " ✓" : ""}
+              </button>
+            );
+          })}
         </div>
 
         {/* Week info */}
