@@ -325,61 +325,44 @@ function playRestBeep() {
 const db = {
   // Create or find a session for today's routine
   async getOrCreateSession(date, routineKey, weekNum, rir) {
-    // Extract routine suffix (Upper A, Lower B, etc.) from key for flexible matching
-    // routineKey looks like "Meso 0-W1D1-Upper A" or legacy "W1-Upper A"
+    // Only resume a recent in-progress occurrence of this exact programmed workout.
+    // Completed sessions and stale in-progress sessions must never be reused.
     const routineMatch = routineKey.match(/(Upper [AB]|Lower [AB])/);
     const routineSuffix = routineMatch ? routineMatch[1] : routineKey;
-
-    // Look across today AND yesterday (UTC drift safety) for matching sessions
-    const yest = new Date(date + 'T12:00:00');
-    yest.setDate(yest.getDate() - 1);
-    const yestStr = `${yest.getFullYear()}-${String(yest.getMonth()+1).padStart(2,'0')}-${String(yest.getDate()).padStart(2,'0')}`;
-
-    // Find ALL matching sessions across today + yesterday for this routine + week
-    // Search both new format (Meso 0-W1D1-Upper A) and legacy (W1-Upper A)
-    const mesoTag = routineKey.match(/^(Meso \d+)/)?.[1];
+    const mesoTag = routineKey.match(/^(Meso \\d+)/)?.[1];
     let candidateQuery = supabase
       .from('sessions')
       .select('*, sets(id)')
       .eq('week_number', weekNum)
+      .eq('status', 'in_progress')
       .ilike('notes', `%${routineSuffix}%`);
     if (mesoTag) candidateQuery = candidateQuery.ilike('notes', `${mesoTag}%`);
-    const { data: candidates } = await candidateQuery;
+    const { data: candidates, error: candidateError } = await candidateQuery;
+    if (candidateError) throw candidateError;
 
-    if (candidates && candidates.length > 0) {
-      // Prefer today's session; only reuse older session if today has none
-      const todaySessions = candidates.filter(c => c.date === date);
-      const pool = todaySessions.length > 0 ? todaySessions : candidates;
-      const sorted = [...pool].sort((a, b) => {
-        const aCount = a.sets?.length || 0;
-        const bCount = b.sets?.length || 0;
-        if (bCount !== aCount) return bCount - aCount;
-        return new Date(b.created_at) - new Date(a.created_at);
-      });
-      const best = sorted[0];
-      // Upgrade legacy notes to new format
-      if (!best.notes.includes('Meso')) {
-        await supabase.from('sessions').update({ notes: routineKey }).eq('id', best.id);
-      }
-      // Strip the sets array we joined for the count
+    const today = new Date(date + 'T12:00:00');
+    const cutoff = new Date(today);
+    cutoff.setDate(cutoff.getDate() - 7);
+    const cutoffDate = `${cutoff.getFullYear()}-${String(cutoff.getMonth()+1).padStart(2,'0')}-${String(cutoff.getDate()).padStart(2,'0')}`;
+    const resumable = (candidates || [])
+      .filter(c => c.date >= cutoffDate && c.date <= date)
+      .sort((a, b) => b.date.localeCompare(a.date) || new Date(b.created_at) - new Date(a.created_at));
+
+    if (resumable.length > 0) {
+      const best = resumable[0];
       delete best.sets;
       return best;
     }
 
-    // Create new session
     const { data, error } = await supabase
       .from('sessions')
-      .insert({
-        date,
-        week_number: weekNum,
-        rir,
-        status: 'in_progress',
-        notes: routineKey
-      })
+      .insert({ date, week_number: weekNum, rir, status: 'in_progress', notes: routineKey })
       .select()
       .single();
-    
-    if (error) console.error('Session create error:', error);
+    if (error) {
+      console.error('Session create error:', error);
+      throw error;
+    }
     return data;
   },
 
@@ -428,7 +411,11 @@ const db = {
         .eq('id', existingSets[0].id)
         .select()
         .single();
-      if (error) console.error('Set update error:', error);
+      if (error) {
+        console.error('Set update error:', error);
+        throw error;
+      }
+      if (!data) throw new Error('Set update returned no saved row');
       return data;
     } else {
       const { data, error } = await supabase
@@ -443,7 +430,11 @@ const db = {
         })
         .select()
         .single();
-      if (error) console.error('Set insert error:', error);
+      if (error) {
+        console.error('Set insert error:', error);
+        throw error;
+      }
+      if (!data) throw new Error('Set insert returned no saved row');
       return data;
     }
   },
@@ -2840,6 +2831,7 @@ export default function App() {
   const [dbConnected, setDbConnected] = useState(false);
   const [view, setView] = useState("workout"); // "workout" or "history"
   const sessionStartRef = useRef(null);
+  const pendingSetSavesRef = useRef(new Set());
   const [sessionStarted, setSessionStarted] = useState(false);
   const [showFinishReview, setShowFinishReview] = useState(false);
   const [sessionEffort, setSessionEffort] = useState("");
@@ -3067,17 +3059,24 @@ export default function App() {
   }, [today, rKey, week, sessionKey]);
 
   // Sync a set to Supabase
-  const syncToDb = useCallback(async (exercise, setNum, reps, weight, band, rir, muscles) => {
-    if (!currentSession) return;
-    try {
-      setSyncStatus("saving...");
-      await db.logSet(currentSession.id, exercise, setNum, reps, weight, band, rir, muscles);
-      setSyncStatus("saved ✓");
-      setTimeout(() => setSyncStatus(""), 2000);
-    } catch (e) {
-      console.error('Sync error:', e);
-      setSyncStatus("save err");
-    }
+  const syncToDb = useCallback((exercise, setNum, reps, weight, band, rir, muscles) => {
+    if (!currentSession) return Promise.reject(new Error("No active session; set was not saved."));
+    setSyncStatus("saving...");
+    const savePromise = db.logSet(currentSession.id, exercise, setNum, reps, weight, band, rir, muscles)
+      .then(result => {
+        if (!result) throw new Error("Supabase did not confirm the set save.");
+        setSyncStatus("saved ✓");
+        setTimeout(() => setSyncStatus(""), 2000);
+        return result;
+      })
+      .catch(error => {
+        console.error("Sync error:", error);
+        setSyncStatus("Set save failed — retry before finishing");
+        throw error;
+      });
+    pendingSetSavesRef.current.add(savePromise);
+    savePromise.finally(() => pendingSetSavesRef.current.delete(savePromise)).catch(() => {});
+    return savePromise;
   }, [currentSession]);
 
   // Delete a set from Supabase
@@ -3491,6 +3490,12 @@ export default function App() {
               <button onClick={async () => {
                   if (!currentSession) return;
                   const mins = Math.round((Date.now() - (sessionStartRef.current || Date.now())) / 60000);
+                  // Wait for all set writes that were started by the workout UI.
+                  const saveResults = await Promise.allSettled(Array.from(pendingSetSavesRef.current));
+                  if (saveResults.some(result => result.status === "rejected")) {
+                    setSyncStatus("A set failed to save. Check connection and retry before finishing.");
+                    return;
+                  }
                   const skippedNames = Object.keys(skippedExercises)
                     .filter(key => key.startsWith(sessionKey + "|") && skippedExercises[key])
                     .map(key => key.slice((sessionKey + "|").length));
