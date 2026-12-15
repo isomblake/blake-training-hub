@@ -11,20 +11,27 @@ function getSetSaveKey(sessionId, exerciseName, setNumber) {
   return `${sessionId}|${exerciseName}|${setNumber}`;
 }
 function getResumableSessions(candidates, date, days = 7) {
+  // Use local calendar-day boundaries because the user-facing workout date is local.
   const endExclusive = new Date(date + "T00:00:00");
   endExclusive.setDate(endExclusive.getDate() + 1);
   const cutoff = new Date(date + "T00:00:00");
   cutoff.setDate(cutoff.getDate() - days);
   const cutoffTime = cutoff.getTime();
   const endTime = endExclusive.getTime();
+
   return (candidates || [])
     .filter(session => session && session.status === "in_progress" && session.date && session.date <= date)
-    .map(session => ({
-      ...session,
-      lastSetActivity: (session.sets || []).reduce(
+    .map(session => {
+      const lastSetActivity = (session.sets || []).reduce(
         (latest, set) => Math.max(latest, set.created_at ? new Date(set.created_at).getTime() : 0), 0
-      )
-    }))
+      );
+      // A same-day session with no sets is still resumable. Without this fallback,
+      // every reload creates another empty session because there is no set activity yet.
+      const activity = lastSetActivity || (
+        session.date === date && session.created_at ? new Date(session.created_at).getTime() : 0
+      );
+      return { ...session, lastSetActivity: activity };
+    })
     .filter(session => session.lastSetActivity >= cutoffTime && session.lastSetActivity < endTime)
     .sort((a, b) =>
       b.lastSetActivity - a.lastSetActivity ||
@@ -40,7 +47,7 @@ function getStartupRecoverySelection(activeSessions, recentSessions, mesoShortNa
   )[0];
   if (active) {
     const routineMatch = active.notes.match(/(Upper [AB]|Lower [AB])/);
-    const weekMatch = active.notes.match(/W(\\d+)D/);
+    const weekMatch = active.notes.match(/W(\d+)D/);
     const routineIndex = routineMatch ? routineKeys.indexOf(routineMatch[1]) : -1;
     const parsedWeek = weekMatch ? parseInt(weekMatch[1], 10) - 1 : -1;
     return {
@@ -58,7 +65,7 @@ function getStartupRecoverySelection(activeSessions, recentSessions, mesoShortNa
   const last = completed[0];
   if (!last) return { source: "none", routineIndex: null, weekIndex: null, sessionId: null };
   const routineMatch = last.notes.match(/(Upper [AB]|Lower [AB])/);
-  const weekMatch = last.notes.match(/W(\\d+)D/);
+  const weekMatch = last.notes.match(/W(\d+)D/);
   if (!routineMatch) return { source: "none", routineIndex: null, weekIndex: null, sessionId: null };
   const lastIndex = routineOrder.indexOf(routineMatch[1]);
   if (lastIndex < 0) return { source: "none", routineIndex: null, weekIndex: null, sessionId: null };
