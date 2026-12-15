@@ -2837,6 +2837,7 @@ export default function App() {
   const [view, setView] = useState("workout"); // "workout" or "history"
   const sessionStartRef = useRef(null);
   const pendingSetSavesRef = useRef(new Set());
+  const failedSetSavesRef = useRef(new Map());
   const [sessionStarted, setSessionStarted] = useState(false);
   const [showFinishReview, setShowFinishReview] = useState(false);
   const [sessionEffort, setSessionEffort] = useState("");
@@ -3085,17 +3086,20 @@ export default function App() {
   const syncToDb = useCallback((exercise, setNum, reps, weight, band, rir, muscles) => {
     if (!currentSession) return Promise.reject(new Error("No active session; set was not saved."));
     setSyncStatus("saving...");
+    const saveKey = `${exercise}|${setNum}`;
     const savePromise = db.logSet(currentSession.id, exercise, setNum, reps, weight, band, rir, muscles)
       .then(result => {
         if (!result) throw new Error("Supabase did not confirm the set save.");
+        failedSetSavesRef.current.delete(saveKey);
         setSyncStatus("saved ✓");
         setTimeout(() => setSyncStatus(""), 2000);
         return result;
       })
       .catch(error => {
         console.error("Sync error:", error);
+        failedSetSavesRef.current.set(saveKey, error);
         setSyncStatus("Set save failed — retry before finishing");
-        throw error;
+        return null;
       });
     pendingSetSavesRef.current.add(savePromise);
     savePromise.finally(() => pendingSetSavesRef.current.delete(savePromise)).catch(() => {});
@@ -3515,7 +3519,7 @@ export default function App() {
                   const mins = Math.round((Date.now() - (sessionStartRef.current || Date.now())) / 60000);
                   // Wait for all set writes that were started by the workout UI.
                   const saveResults = await Promise.allSettled(Array.from(pendingSetSavesRef.current));
-                  if (saveResults.some(result => result.status === "rejected")) {
+                  if (saveResults.some(result => result.status === "rejected") || failedSetSavesRef.current.size > 0) {
                     setSyncStatus("A set failed to save. Check connection and retry before finishing.");
                     return;
                   }
