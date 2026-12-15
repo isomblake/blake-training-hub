@@ -2313,13 +2313,19 @@ function ExerciseCard({ ex, week, weeksConfig, sessionKey, allSets, setAllSets, 
     }
   };
 
-  const deleteSet = (setNum) => {
+  const deleteSet = async (setNum) => {
+    // Confirm the database deletion before removing the set from the visible workout.
+    // If it fails, keep the set available so the user can retry rather than getting
+    // stuck with a hidden failed deletion that blocks session completion.
+    if (onDeleteFromDb) {
+      const deleted = await onDeleteFromDb(ex.name, setNum);
+      if (deleted === null) return;
+    }
     setAllSets(prev => {
       const prevEx = { ...(prev[exKey] || {}) };
       delete prevEx[setNum];
       return { ...prev, [exKey]: prevEx };
     });
-    if (onDeleteFromDb) onDeleteFromDb(ex.name, setNum);
   };
 
   const handleRir = (setNum, rir) => {
