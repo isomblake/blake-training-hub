@@ -38,7 +38,8 @@ assert.deepEqual(historyRecovery, { source: "history", routineIndex: 0, weekInde
 
 const noRecovery = getStartupRecoverySelection([], [], "Meso 6", "2026-12-15", routineKeys, 5);
 assert.equal(noRecovery.source, "none");
-\nassert.equal(hasFailedSetSavesForSession(["session-a|Bench Press|4"], "session-a"), true);
+
+assert.equal(hasFailedSetSavesForSession(["session-a|Bench Press|4"], "session-a"), true);
 assert.equal(hasFailedSetSavesForSession(["session-b|Bench Press|4"], "session-a"), false);
 
 (async () => {
