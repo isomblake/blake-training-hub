@@ -2857,6 +2857,7 @@ export default function App() {
   const sessionStartRef = useRef(null);
   const pendingSetSavesRef = useRef(new Set());
   const failedSetSavesRef = useRef(new Map());
+  const finishingSessionIdRef = useRef(null);
   const [sessionStarted, setSessionStarted] = useState(false);
   const [showFinishReview, setShowFinishReview] = useState(false);
   const [sessionEffort, setSessionEffort] = useState("");
@@ -3080,6 +3081,9 @@ export default function App() {
   // Sync a set to Supabase
   const syncToDb = useCallback((exercise, setNum, reps, weight, band, rir, muscles) => {
     if (!currentSession) return Promise.reject(new Error("No active session; set was not saved."));
+    if (finishingSessionIdRef.current === currentSession.id) {
+      return Promise.reject(new Error("Session completion is in progress; set was not saved."));
+    }
     setSyncStatus("saving...");
     const saveKey = getSetSaveKey(currentSession.id, exercise, setNum);
     const savePromise = db.logSet(currentSession.id, exercise, setNum, reps, weight, band, rir, muscles)
@@ -3510,7 +3514,11 @@ export default function App() {
                 ← Back to Edit
               </button>
               <button onClick={async () => {
-                  if (!currentSession) return;
+                  if (!currentSession || finishingSessionIdRef.current === currentSession.id) return;
+                  // Freeze this session before taking the pending-save snapshot. The rest timer
+                  // can otherwise submit another set while completion is awaiting existing saves.
+                  finishingSessionIdRef.current = currentSession.id;
+                  setTimer(null);
                   const mins = Math.round((Date.now() - (sessionStartRef.current || Date.now())) / 60000);
                   const skippedNames = Object.keys(skippedExercises)
                     .filter(key => key.startsWith(sessionKey + "|") && skippedExercises[key])
@@ -3528,14 +3536,17 @@ export default function App() {
                     finishSession: () => db.finishSession(currentSession.id, mins, actualDate)
                   });
                   if (completion.status === "set_save_failed") {
+                    finishingSessionIdRef.current = null;
                     setSyncStatus("A set failed to save. Check connection and retry before finishing.");
                     return;
                   }
                   if (completion.status === "feedback_save_failed") {
+                    finishingSessionIdRef.current = null;
                     setSyncStatus("Could not save feedback — check connection and try again");
                     return;
                   }
                   if (completion.status === "finish_failed") {
+                    finishingSessionIdRef.current = null;
                     setSyncStatus("Could not finish session — check connection and try again");
                     return;
                   }
