@@ -3077,7 +3077,10 @@ export default function App() {
         }
       } catch (e) {
         console.error('Load error:', e);
-        if (!cancelled) setSyncStatus("offline — using local");
+        // Surface the actual Supabase/session-loading failure for diagnosis.
+        // Keep this read-only: do not alter local or remote workout data.
+        const detail = e?.code ? `${e.code}: ${e?.message || String(e)}` : (e?.message || String(e));
+        if (!cancelled) setSyncStatus(`offline — ${detail.slice(0, 140)}`);
       }
       if (!cancelled) setLoaded(true);
     };
