@@ -3081,10 +3081,8 @@ export default function App() {
 
   // Sync a set to Supabase
   const syncToDb = useCallback((exercise, setNum, reps, weight, band, rir, muscles) => {
-    if (!currentSession) return Promise.reject(new Error("No active session; set was not saved."));
-    if (isSessionFinishing(finishingSessionIdRef.current, currentSession.id)) {
-      return Promise.reject(new Error("Session completion is in progress; set was not saved."));
-    }
+    if (!currentSession) return Promise.resolve(null);
+    if (isSessionFinishing(finishingSessionIdRef.current, currentSession.id)) return Promise.resolve(null);
     setSyncStatus("saving...");
     const saveKey = getSetSaveKey(currentSession.id, exercise, setNum);
     const savePromise = db.logSet(currentSession.id, exercise, setNum, reps, weight, band, rir, muscles)
@@ -3109,10 +3107,8 @@ export default function App() {
   // Track deletes in the same integrity ledger as set writes. Completion must wait
   // for a delete and must not mark the workout complete if the delete failed.
   const deleteFromDb = useCallback((exercise, setNum) => {
-    if (!currentSession) return Promise.reject(new Error("No active session; set was not deleted."));
-    if (isSessionFinishing(finishingSessionIdRef.current, currentSession.id)) {
-      return Promise.reject(new Error("Session completion is in progress; set was not deleted."));
-    }
+    if (!currentSession) return Promise.resolve(null);
+    if (isSessionFinishing(finishingSessionIdRef.current, currentSession.id)) return Promise.resolve(null);
     const saveKey = getSetSaveKey(currentSession.id, exercise, setNum);
     const deletePromise = db.deleteSet(currentSession.id, exercise, setNum)
       .then(result => {
