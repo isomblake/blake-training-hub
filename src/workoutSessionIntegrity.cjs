@@ -5,10 +5,15 @@ function getSetSaveKey(sessionId, exerciseName, setNumber) {
 }
 
 function getResumableSessions(candidates, date, days = 7) {
-  const today = new Date(date + "T12:00:00");
-  const cutoff = new Date(today);
+  // Compare timestamps against local calendar-day boundaries. Supabase timestamps
+  // are UTC; slicing ISO dates would incorrectly push late-evening local workouts
+  // into tomorrow and prevent the app from resuming them.
+  const endExclusive = new Date(date + "T00:00:00");
+  endExclusive.setDate(endExclusive.getDate() + 1);
+  const cutoff = new Date(date + "T00:00:00");
   cutoff.setDate(cutoff.getDate() - days);
-  const cutoffDate = `${cutoff.getFullYear()}-${String(cutoff.getMonth() + 1).padStart(2, "0")}-${String(cutoff.getDate()).padStart(2, "0")}`;
+  const cutoffTime = cutoff.getTime();
+  const endTime = endExclusive.getTime();
 
   return (candidates || [])
     .filter(session => session && session.status === "in_progress" && session.date && session.date <= date)
@@ -19,12 +24,9 @@ function getResumableSessions(candidates, date, days = 7) {
       )
     }))
     .filter(session => {
-      const activityDate = session.lastSetActivity
-        ? new Date(session.lastSetActivity).toISOString().slice(0, 10)
-        : null;
       // Require actual recent set activity. A merely recent empty session is not enough
       // evidence that it is the workout the user intends to resume.
-      return !!activityDate && activityDate >= cutoffDate && activityDate <= date;
+      return session.lastSetActivity >= cutoffTime && session.lastSetActivity < endTime;
     })
     .sort((a, b) =>
       b.lastSetActivity - a.lastSetActivity ||
