@@ -129,7 +129,7 @@ A metric with insufficient coverage should be omitted or marked low-confidence; 
 
 The deterministic layer should return a versioned JSON-compatible object with:
 - `schemaVersion`
-- `generatedAt`
+- `generatedForDate` (the explicit analysis as-of date)
 - `period` (start/end, calendar-week boundaries, complete/partial)
 - `sourceCoverage`
 - `sessionSummary`
@@ -185,16 +185,16 @@ Implemented:
 - Four-calendar-week context plus a separate same-mesocycle comparison when enough metadata exists.
 - Exclude completed sessions dated after the requested as-of date and report those exclusions.\n- Data-coverage fields and explicit limitations; no recommendations are generated.
 
-Tests live at `scripts/trainingAnalysis.test.cjs` and run with `npm run test:analysis`. Coverage includes week boundaries (including Sunday), zero-session weeks, partial-week separation, RIR parsing, generalized session metadata, muscle normalization, in-progress exclusion, future-date exclusion, incomplete performance rows, mesocycle comparisons, primary-muscle attribution, equipment restrictions for estimated 1RM, and invalid input. A GitHub Actions workflow is configured for feature-branch pushes and pull requests, but a successful run has not yet been observed; execution remains unverified.
+Tests live at `scripts/trainingAnalysis.test.cjs` and run with `npm run test:analysis`. Coverage includes week boundaries (including Sunday), zero-session weeks, partial-week separation, RIR parsing, generalized session metadata, muscle normalization, in-progress exclusion, future-date exclusion, incomplete performance rows, mesocycle comparisons, primary-muscle attribution, equipment restrictions for estimated 1RM, and invalid input. A GitHub Actions workflow is configured for feature-branch pushes and pull requests. The observed workflow run passed all 15 tests.
 
-Validation against a read-only production snapshot:
-- 171 completed sessions; 25 in-progress sessions excluded.
-- 3,584 sets and 40,383 reps across 92 used exercises.
-- 667 sets with actual RIR tokens.
-- 129 completed sessions with parseable Meso labels.
-- Recent calendar-week totals independently matched SQL aggregates:
-  - 2026-11-23: 4 sessions, 85 sets, 1,087 reps.
-  - 2026-11-30: 4 sessions, 83 sets, 1,100 reps.
-  - 2026-12-07: 4 sessions, 81 sets, 1,016 reps.
+Full engine execution against a read-only production snapshot (as of 2026-12-14):
+- Executed the exact `src/trainingAnalysis.js` branch module against all 196 session rows, 3,584 completed-session set rows, and 103 exercise records.
+- Output reconciled to 171 completed sessions, 25 in-progress sessions excluded, 3,584 sets, 40,383 reps, 667 actual-RIR sets, and 92 exercises used.
+- No completed set rows were missing reps/load fields; no set referenced an unknown exercise or an exercise without a primary muscle group.
+- 129/171 completed sessions (75.4%) have a parseable Meso label; 667/3,584 sets (18.6%) have actual RIR. Effort and feedback coverage are currently zero, as expected before the next completed workout uses the new fields.
+- Latest completed week (2026-12-07 through 2026-12-13): 4 sessions, 81 sets, 1,016 reps. Independent SQL aggregation matched the engine's weekly totals and primary-muscle attribution (81 sets).
+- Prior four calendar weeks are preserved without skipping sparse weeks: 2026-11-09 (4/88/1,112), 2026-11-16 (1/12/148), 2026-11-23 (4/85/1,087), and 2026-11-30 (4/83/1,100). The one-session Thanksgiving week remains in the comparison by design.
+- 951 sets met the current Epley estimate eligibility rules. Estimates remain exercise-history descriptors, not cross-exercise strength comparisons.
+- The `volume_landmarks` schema was checked and 13 records are returned as reference-only; the engine does not use them to classify MEV/MAV/MRV.
 
-This is a calculation-layer milestone only. It is not connected to the live app, does not write to Supabase, and has not been merged or deployed. The full browser/app build and integration test remain outstanding. The pure module's test suite also still needs an observed successful run before this branch is ready for review.
+This is a calculation-layer milestone only. It is not connected to the live app, does not write to Supabase, and has not been merged or deployed. The 15-test automated suite passed. A full browser/app integration test remains outstanding.
