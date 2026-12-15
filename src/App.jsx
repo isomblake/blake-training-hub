@@ -329,7 +329,7 @@ const db = {
     // Completed sessions and stale in-progress sessions must never be reused.
     const routineMatch = routineKey.match(/(Upper [AB]|Lower [AB])/);
     const routineSuffix = routineMatch ? routineMatch[1] : routineKey;
-    const mesoTag = routineKey.match(/^(Meso \\d+)/)?.[1];
+    const mesoTag = routineKey.match(/^(Meso \d+)/)?.[1];
     let candidateQuery = supabase
       .from('sessions')
       .select('*, sets(id)')
