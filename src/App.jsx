@@ -3078,10 +3078,10 @@ export default function App() {
           setSyncStatus("offline mode");
         }
       } catch (e) {
-        console.error(`Load error during \${loadStage}:`, e, e?.stack);
+        console.error(`Load error during ${loadStage}:`, e, e?.stack);
         // Keep the failing phase visible without touching workout data.
-        const detail = e?.code ? `\${e.code}: \${e?.message || String(e)}` : (e?.message || String(e));
-        if (!cancelled) setSyncStatus(`offline — \${loadStage}: \${detail.slice(0, 110)}`);
+        const detail = e?.code ? `${e.code}: ${e?.message || String(e)}` : (e?.message || String(e));
+        if (!cancelled) setSyncStatus(`offline — ${loadStage}: ${detail.slice(0, 110)}`);
       }
       if (!cancelled) setLoaded(true);
     };
