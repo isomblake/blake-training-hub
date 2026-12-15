@@ -2903,7 +2903,7 @@ export default function App() {
     db.getInProgressSessions(activeMeso.shortName).then(activeSessions => {
       const routineOrder = ["Upper A", "Lower A", "Upper B", "Lower B"];
       const cutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;
-      const inProgress = sessions
+      const inProgress = activeSessions
         .filter(s => s.status === "in_progress" && s.notes && s.notes.includes(activeMeso.shortName))
         .map(s => ({
           session: s,
