@@ -98,6 +98,7 @@ async function settlePendingSetSaves(pendingSaves) {
 module.exports = {
   getSetSaveKey,
   getResumableSessions,
+  getStartupRecoverySelection,
   hasFailedSetSavesForSession,
   settlePendingSetSaves
 };
