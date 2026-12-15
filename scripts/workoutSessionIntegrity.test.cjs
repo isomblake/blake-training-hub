@@ -1,0 +1,18 @@
+const assert = require("node:assert/strict");
+const { getSetSaveKey, getResumableSessions } = require("../src/workoutSessionIntegrity.cjs");
+
+assert.equal(getSetSaveKey("session-a", "Bench Press", 4), "session-a|Bench Press|4");
+assert.notEqual(getSetSaveKey("session-a", "Bench Press", 4), getSetSaveKey("session-b", "Bench Press", 4));
+
+const rows = [
+  { id: "recent-old-date", status: "in_progress", date: "2026-12-10", created_at: "2026-12-10T10:00:00Z", sets: [{ created_at: "2026-12-15T12:00:00Z" }] },
+  { id: "completed", status: "completed", date: "2026-12-15", sets: [{ created_at: "2026-12-15T13:00:00Z" }] },
+  { id: "empty", status: "in_progress", date: "2026-12-15", sets: [] },
+  { id: "stale", status: "in_progress", date: "2026-11-01", sets: [{ created_at: "2026-11-01T12:00:00Z" }] },
+  { id: "future", status: "in_progress", date: "2026-12-16", sets: [{ created_at: "2026-12-16T12:00:00Z" }] },
+  { id: "older-recent", status: "in_progress", date: "2026-12-12", created_at: "2026-12-12T10:00:00Z", sets: [{ created_at: "2026-12-14T12:00:00Z" }] }
+];
+const resumable = getResumableSessions(rows, "2026-12-15");
+assert.deepEqual(resumable.map(x => x.id), ["recent-old-date", "older-recent"]);
+assert.equal(resumable[0].lastSetActivity, Date.parse("2026-12-15T12:00:00Z"));
+console.log("Workout session integrity tests passed.");
