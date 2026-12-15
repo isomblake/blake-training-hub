@@ -370,6 +370,9 @@ const db = {
       return best;
     }
 
+    // Preview deployments must never create production-backed workout rows.
+    if (window.location.hostname !== "blake-training-hub.vercel.app") return null;
+
     const { data, error } = await supabase
       .from('sessions')
       .insert({ date, week_number: weekNum, rir, status: 'in_progress', notes: routineKey })
