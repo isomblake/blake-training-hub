@@ -22,16 +22,18 @@ export function getAiReviewAuthClient() {
       storageKey: AI_REVIEW_STORAGE_KEY,
       persistSession: true,
       autoRefreshToken: true,
-      detectSessionInUrl: true,
+      // Email-code verification avoids URL callback handling by the
+      // workout app's separate Supabase client.
+      detectSessionInUrl: false,
     },
   });
 
   return aiReviewAuthClient;
 }
 
-export async function requestAiReviewMagicLink(email) {
+export async function requestAiReviewEmailCode(email) {
   const normalizedEmail = String(email || "").trim().toLowerCase();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+  if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(normalizedEmail)) {
     throw new Error("Enter a valid email address.");
   }
 
@@ -41,12 +43,32 @@ export async function requestAiReviewMagicLink(email) {
     options: {
       // Existing, provisioned users only. Do not permit public account creation.
       shouldCreateUser: false,
-      emailRedirectTo: window.location.origin,
     },
   });
 
   if (error) throw error;
-  return { sent: true };
+  return { sent: true, email: normalizedEmail };
+}
+
+export async function verifyAiReviewEmailCode(email, token) {
+  const normalizedEmail = String(email || "").trim().toLowerCase();
+  const normalizedToken = String(token || "").trim().replace(/\\s/g, "");
+  if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(normalizedEmail)) {
+    throw new Error("Enter a valid email address.");
+  }
+  if (!/^\\d{6,8}$/.test(normalizedToken)) {
+    throw new Error("Enter the verification code from your email.");
+  }
+
+  const client = getAiReviewAuthClient();
+  const { data, error } = await client.auth.verifyOtp({
+    email: normalizedEmail,
+    token: normalizedToken,
+    type: "email",
+  });
+
+  if (error) throw error;
+  return data.session;
 }
 
 export async function getAiReviewSession() {
