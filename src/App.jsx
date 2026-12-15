@@ -1,7 +1,31 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { supabase } from "./supabaseClient";
 import AnalyticsDashboard from "./AnalyticsDashboard";
-const { isSessionFinishing, getSetSaveKey, getResumableSessions, getStartupRecoverySelection, finishSessionAfterSetSaves } = require("./workoutSessionIntegrity.cjs");
+const { isSessionFinishing, getSetSaveKey, getStartupRecoverySelection, finishSessionAfterSetSaves } = require("./workoutSessionIntegrity.cjs");
+
+// Local implementation avoids the missing named export in the production bundle.
+function getResumableSessions(candidates, date, days = 7) {
+  const endExclusive = new Date(date + "T00:00:00");
+  endExclusive.setDate(endExclusive.getDate() + 1);
+  const cutoff = new Date(date + "T00:00:00");
+  cutoff.setDate(cutoff.getDate() - days);
+  const cutoffTime = cutoff.getTime();
+  const endTime = endExclusive.getTime();
+  return (candidates || [])
+    .filter(session => session && session.status === "in_progress" && session.date && session.date <= date)
+    .map(session => ({
+      ...session,
+      lastSetActivity: (session.sets || []).reduce(
+        (latest, set) => Math.max(latest, set.created_at ? new Date(set.created_at).getTime() : 0), 0
+      )
+    }))
+    .filter(session => session.lastSetActivity >= cutoffTime && session.lastSetActivity < endTime)
+    .sort((a, b) =>
+      b.lastSetActivity - a.lastSetActivity ||
+      b.date.localeCompare(a.date) ||
+      new Date(b.created_at) - new Date(a.created_at)
+    );
+}
 
 // === SOUND SYSTEM ===
 // iOS issue: AudioContext gets suspended when screen locks or app backgrounds.
