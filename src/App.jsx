@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { supabase } from "./supabaseClient";
 import AnalyticsDashboard from "./AnalyticsDashboard";
+const { isSessionFinishing, getSetSaveKey, getStartupRecoverySelection, finishSessionAfterSetSaves } = require("./workoutSessionIntegrity.cjs");
 
 // === SOUND SYSTEM ===
 // iOS issue: AudioContext gets suspended when screen locks or app backgrounds.
@@ -325,87 +326,77 @@ function playRestBeep() {
 const db = {
   // Create or find a session for today's routine
   async getOrCreateSession(date, routineKey, weekNum, rir) {
-    // Extract routine suffix (Upper A, Lower B, etc.) from key for flexible matching
-    // routineKey looks like "Meso 0-W1D1-Upper A" or legacy "W1-Upper A"
+    // Only resume a recent in-progress occurrence of this exact programmed workout.
+    // Completed sessions and stale in-progress sessions must never be reused.
     const routineMatch = routineKey.match(/(Upper [AB]|Lower [AB])/);
     const routineSuffix = routineMatch ? routineMatch[1] : routineKey;
-
-    // Look across today AND yesterday (UTC drift safety) for matching sessions
-    const yest = new Date(date + 'T12:00:00');
-    yest.setDate(yest.getDate() - 1);
-    const yestStr = `${yest.getFullYear()}-${String(yest.getMonth()+1).padStart(2,'0')}-${String(yest.getDate()).padStart(2,'0')}`;
-
-    // Find ALL matching sessions across today + yesterday for this routine + week
-    // Search both new format (Meso 0-W1D1-Upper A) and legacy (W1-Upper A)
     const mesoTag = routineKey.match(/^(Meso \d+)/)?.[1];
     let candidateQuery = supabase
       .from('sessions')
-      .select('*, sets(id)')
+      .select('*, sets(id, created_at)')
       .eq('week_number', weekNum)
+      .eq('status', 'in_progress')
       .ilike('notes', `%${routineSuffix}%`);
     if (mesoTag) candidateQuery = candidateQuery.ilike('notes', `${mesoTag}%`);
-    const { data: candidates } = await candidateQuery;
+    const { data: candidates, error: candidateError } = await candidateQuery;
+    if (candidateError) throw candidateError;
 
-    if (candidates && candidates.length > 0) {
-      // Prefer today's session; only reuse older session if today has none
-      const todaySessions = candidates.filter(c => c.date === date);
-      const pool = todaySessions.length > 0 ? todaySessions : candidates;
-      const sorted = [...pool].sort((a, b) => {
-        const aCount = a.sets?.length || 0;
-        const bCount = b.sets?.length || 0;
-        if (bCount !== aCount) return bCount - aCount;
-        return new Date(b.created_at) - new Date(a.created_at);
-      });
-      const best = sorted[0];
-      // Upgrade legacy notes to new format
-      if (!best.notes.includes('Meso')) {
-        await supabase.from('sessions').update({ notes: routineKey }).eq('id', best.id);
+    const resumable = getResumableSessions(candidates, date);
+
+    if (resumable.length > 0) {
+      const best = resumable[0];
+      // The session may have been created under an earlier date by the old
+      // lookup behavior. When its sets show recent activity, keep its history
+      // date aligned with the date on which it is being resumed.
+      if (best.date !== date) {
+        const { data: refreshed, error: dateError } = await supabase
+          .from('sessions')
+          .update({ date })
+          .eq('id', best.id)
+          .select()
+          .single();
+        if (dateError) throw dateError;
+        Object.assign(best, refreshed);
       }
-      // Strip the sets array we joined for the count
       delete best.sets;
+      delete best.lastSetActivity;
       return best;
     }
 
-    // Create new session
     const { data, error } = await supabase
       .from('sessions')
-      .insert({
-        date,
-        week_number: weekNum,
-        rir,
-        status: 'in_progress',
-        notes: routineKey
-      })
+      .insert({ date, week_number: weekNum, rir, status: 'in_progress', notes: routineKey })
       .select()
       .single();
-    
-    if (error) console.error('Session create error:', error);
+    if (error) {
+      console.error('Session create error:', error);
+      throw error;
+    }
     return data;
   },
 
   // Log a set to the database
   async logSet(sessionId, exerciseName, setNumber, reps, weight, band, rir, muscles) {
     // Find exercise, auto-creating if missing so new meso exercises are never lost
-    let { data: ex } = await supabase
+    const { data: ex, error: exerciseLookupError } = await supabase
       .from('exercises')
       .select('id')
       .eq('name', exerciseName)
-      .single();
+      .maybeSingle();
+    if (exerciseLookupError) throw exerciseLookupError;
 
-    if (!ex) {
+    let exercise = ex;
+    if (!exercise) {
       const cableRatio = /^Cable /i.test(exerciseName) ? 2 : 1;
       const muscleGroup = muscles ? muscles.split(/\s*[·,]\s*/)[0].trim() : null;
-      const { data: created } = await supabase
+      const { data: created, error: exerciseCreateError } = await supabase
         .from('exercises')
         .insert({ name: exerciseName, cable_ratio: cableRatio, muscle_group: muscleGroup })
         .select('id')
         .single();
-      ex = created;
-    }
-
-    if (!ex) {
-      console.error('Exercise save failed:', exerciseName);
-      return null;
+      if (exerciseCreateError) throw exerciseCreateError;
+      if (!created) throw new Error('Exercise insert returned no saved row');
+      exercise = created;
     }
 
     const parts = [];
@@ -414,12 +405,13 @@ const db = {
     const notes = parts.length > 0 ? parts.join('|') : null;
 
     // Upsert the set (update if exists, insert if not)
-    const { data: existingSets } = await supabase
+    const { data: existingSets, error: existingSetsError } = await supabase
       .from('sets')
       .select('id')
       .eq('session_id', sessionId)
-      .eq('exercise_id', ex.id)
+      .eq('exercise_id', exercise.id)
       .eq('set_number', setNumber);
+    if (existingSetsError) throw existingSetsError;
 
     if (existingSets && existingSets.length > 0) {
       const { data, error } = await supabase
@@ -428,14 +420,18 @@ const db = {
         .eq('id', existingSets[0].id)
         .select()
         .single();
-      if (error) console.error('Set update error:', error);
+      if (error) {
+        console.error('Set update error:', error);
+        throw error;
+      }
+      if (!data) throw new Error('Set update returned no saved row');
       return data;
     } else {
       const { data, error } = await supabase
         .from('sets')
         .insert({
           session_id: sessionId,
-          exercise_id: ex.id,
+          exercise_id: exercise.id,
           set_number: setNumber,
           reps,
           weight,
@@ -443,27 +439,32 @@ const db = {
         })
         .select()
         .single();
-      if (error) console.error('Set insert error:', error);
+      if (error) {
+        console.error('Set insert error:', error);
+        throw error;
+      }
+      if (!data) throw new Error('Set insert returned no saved row');
       return data;
     }
   },
 
-  // Delete a set
+  // Delete a set and surface failures so session completion cannot hide them.
   async deleteSet(sessionId, exerciseName, setNumber) {
-    const { data: ex } = await supabase
+    const { data: ex, error: exerciseError } = await supabase
       .from('exercises')
       .select('id')
       .eq('name', exerciseName)
       .single();
-    
-    if (!ex) return;
+    if (exerciseError) throw exerciseError;
+    if (!ex) throw new Error(`Exercise not found while deleting set: ${exerciseName}`);
 
-    await supabase
+    const { error } = await supabase
       .from('sets')
       .delete()
       .eq('session_id', sessionId)
       .eq('exercise_id', ex.id)
       .eq('set_number', setNumber);
+    if (error) throw error;
   },
 
   // Load all sets for a session
@@ -507,11 +508,25 @@ const db = {
     return data || [];
   },
 
-  // Finish a session — mark as completed with duration
-  async finishSession(sessionId, durationMinutes) {
+  // Fetch active sessions independently of history date ordering. An old session
+  // date must not hide a workout that has recent set activity.
+  async getInProgressSessions(mesoShortName) {
     const { data, error } = await supabase
       .from('sessions')
-      .update({ status: 'completed', duration_minutes: durationMinutes })
+      .select('*, sets(id, created_at)')
+      .eq('status', 'in_progress')
+      .ilike('notes', `%${mesoShortName}%`)
+      .order('created_at', { ascending: false })
+      .limit(100);
+    if (error) throw error;
+    return data || [];
+  },
+
+  // Finish a session — mark as completed with duration
+  async finishSession(sessionId, durationMinutes, completedDate) {
+    const { data, error } = await supabase
+      .from('sessions')
+      .update({ status: 'completed', duration_minutes: durationMinutes, date: completedDate })
       .eq('id', sessionId)
       .select()
       .single();
@@ -2298,13 +2313,19 @@ function ExerciseCard({ ex, week, weeksConfig, sessionKey, allSets, setAllSets, 
     }
   };
 
-  const deleteSet = (setNum) => {
+  const deleteSet = async (setNum) => {
+    // Confirm the database deletion before removing the set from the visible workout.
+    // If it fails, keep the set available so the user can retry rather than getting
+    // stuck with a hidden failed deletion that blocks session completion.
+    if (onDeleteFromDb) {
+      const deleted = await onDeleteFromDb(ex.name, setNum);
+      if (deleted === null) return;
+    }
     setAllSets(prev => {
       const prevEx = { ...(prev[exKey] || {}) };
       delete prevEx[setNum];
       return { ...prev, [exKey]: prevEx };
     });
-    if (onDeleteFromDb) onDeleteFromDb(ex.name, setNum);
   };
 
   const handleRir = (setNum, rir) => {
@@ -2835,11 +2856,15 @@ export default function App() {
   const [timer, setTimer] = useState(null);
   const [timerKey, setTimerKey] = useState(0);
   const [loaded, setLoaded] = useState(false);
+  const [startupRecoveryComplete, setStartupRecoveryComplete] = useState(false);
   const [currentSession, setCurrentSession] = useState(null);
   const [syncStatus, setSyncStatus] = useState("");
   const [dbConnected, setDbConnected] = useState(false);
   const [view, setView] = useState("workout"); // "workout" or "history"
   const sessionStartRef = useRef(null);
+  const pendingSetSavesRef = useRef(new Set());
+  const failedSetSavesRef = useRef(new Map());
+  const finishingSessionIdRef = useRef(null);
   const [sessionStarted, setSessionStarted] = useState(false);
   const [showFinishReview, setShowFinishReview] = useState(false);
   const [sessionEffort, setSessionEffort] = useState("");
@@ -2881,38 +2906,29 @@ export default function App() {
   }, [skippedExercises, currentSession, sessionKey]);
 
 
-  // Auto-detect next routine based on last completed session (current meso only)
+  // Recover the intended workout before allowing the session-loading effect to run.
   useEffect(() => {
-    db.getRecentSessions(20).then(sessions => {
-      const routineOrder = ["Upper A", "Lower A", "Upper B", "Lower B"];
-      // Filter to current meso's completed sessions
-      const completed = sessions.filter(s =>
-        s.status === "completed" && s.notes && routineOrder.some(r => s.notes.includes(r))
-        && s.notes.includes(activeMeso.shortName)
-      );
-      if (completed.length === 0) return;
-      const last = completed[0];
-      const lastMatch = last.notes.match(/(Upper [AB]|Lower [AB])/);
-      if (!lastMatch) return;
-      const lastIdx = routineOrder.indexOf(lastMatch[1]);
-      if (lastIdx === -1) return;
-      const nextIdx = (lastIdx + 1) % routineOrder.length;
-      const nextKey = routineOrder[nextIdx];
-      const appIdx = activeRoutineKeys.indexOf(nextKey);
-      if (appIdx !== -1 && appIdx !== routine) setRoutine(appIdx);
-
-      // Extract week from last session notes (e.g. "Meso 1-W2D4-Lower B" → week 2)
-      const weekMatch = last.notes.match(/W(\d+)D/);
-      if (weekMatch) {
-        const lastWeek = parseInt(weekMatch[1]);
-        // If D4 was last (wrapping to D1), advance to next week
-        const targetWeek = nextIdx === 0 ? lastWeek + 1 : lastWeek;
-        const weekIdx = targetWeek - 1; // 0-indexed
-        if (weekIdx >= 0 && weekIdx < activeWeeks.length && weekIdx !== week) {
-          setWeek(weekIdx);
+    const recover = async () => {
+      try {
+        const activeSessions = await db.getInProgressSessions(activeMeso.shortName);
+        let selection = getStartupRecoverySelection(
+          activeSessions, [], activeMeso.shortName, today, activeRoutineKeys, activeWeeks.length
+        );
+        if (selection.source !== "active") {
+          const recentSessions = await db.getRecentSessions(20);
+          selection = getStartupRecoverySelection(
+            activeSessions, recentSessions, activeMeso.shortName, today, activeRoutineKeys, activeWeeks.length
+          );
         }
+        if (selection.routineIndex != null) setRoutine(selection.routineIndex);
+        if (selection.weekIndex != null) setWeek(selection.weekIndex);
+      } catch (error) {
+        console.error("Active workout recovery check failed:", error);
+      } finally {
+        setStartupRecoveryComplete(true);
       }
-    }).catch(() => {});
+    };
+    recover();
   }, []);
 
   // One-time: rename exercise with degree symbol so DB matches app
@@ -3014,6 +3030,9 @@ export default function App() {
 
   // Load session from Supabase on mount or when routine/week changes
   useEffect(() => {
+    // Do not create/load a session using default routine state before startup
+    // recovery has selected the correct active workout or next routine.
+    if (!startupRecoveryComplete) return;
     let cancelled = false;
     const loadSession = async () => {
       try {
@@ -3064,30 +3083,53 @@ export default function App() {
     };
     loadSession();
     return () => { cancelled = true; };
-  }, [today, rKey, week, sessionKey]);
+  }, [today, rKey, week, sessionKey, startupRecoveryComplete]);
 
   // Sync a set to Supabase
-  const syncToDb = useCallback(async (exercise, setNum, reps, weight, band, rir, muscles) => {
-    if (!currentSession) return;
-    try {
-      setSyncStatus("saving...");
-      await db.logSet(currentSession.id, exercise, setNum, reps, weight, band, rir, muscles);
-      setSyncStatus("saved ✓");
-      setTimeout(() => setSyncStatus(""), 2000);
-    } catch (e) {
-      console.error('Sync error:', e);
-      setSyncStatus("save err");
-    }
+  const syncToDb = useCallback((exercise, setNum, reps, weight, band, rir, muscles) => {
+    if (!currentSession) return Promise.resolve(null);
+    if (isSessionFinishing(finishingSessionIdRef.current, currentSession.id)) return Promise.resolve(null);
+    setSyncStatus("saving...");
+    const saveKey = getSetSaveKey(currentSession.id, exercise, setNum);
+    const savePromise = db.logSet(currentSession.id, exercise, setNum, reps, weight, band, rir, muscles)
+      .then(result => {
+        if (!result) throw new Error("Supabase did not confirm the set save.");
+        failedSetSavesRef.current.delete(saveKey);
+        setSyncStatus("saved ✓");
+        setTimeout(() => setSyncStatus(""), 2000);
+        return result;
+      })
+      .catch(error => {
+        console.error("Sync error:", error);
+        failedSetSavesRef.current.set(saveKey, error);
+        setSyncStatus("Set save failed — retry before finishing");
+        return null;
+      });
+    pendingSetSavesRef.current.add(savePromise);
+    savePromise.finally(() => pendingSetSavesRef.current.delete(savePromise)).catch(() => {});
+    return savePromise;
   }, [currentSession]);
 
-  // Delete a set from Supabase
-  const deleteFromDb = useCallback(async (exercise, setNum) => {
-    if (!currentSession) return;
-    try {
-      await db.deleteSet(currentSession.id, exercise, setNum);
-    } catch (e) {
-      console.error('Delete error:', e);
-    }
+  // Track deletes in the same integrity ledger as set writes. Completion must wait
+  // for a delete and must not mark the workout complete if the delete failed.
+  const deleteFromDb = useCallback((exercise, setNum) => {
+    if (!currentSession) return Promise.resolve(null);
+    if (isSessionFinishing(finishingSessionIdRef.current, currentSession.id)) return Promise.resolve(null);
+    const saveKey = getSetSaveKey(currentSession.id, exercise, setNum);
+    const deletePromise = db.deleteSet(currentSession.id, exercise, setNum)
+      .then(result => {
+        failedSetSavesRef.current.delete(saveKey);
+        return result;
+      })
+      .catch(error => {
+        failedSetSavesRef.current.set(saveKey, error);
+        setSyncStatus("Set deletion failed — retry before finishing");
+        console.error("Delete error:", error);
+        return null;
+      });
+    pendingSetSavesRef.current.add(deletePromise);
+    deletePromise.finally(() => pendingSetSavesRef.current.delete(deletePromise)).catch(() => {});
+    return deletePromise;
   }, [currentSession]);
 
   const saveToStorage = useCallback(() => {}, []);
@@ -3489,29 +3531,41 @@ export default function App() {
                 ← Back to Edit
               </button>
               <button onClick={async () => {
-                  if (!currentSession) return;
+                  if (!currentSession || isSessionFinishing(finishingSessionIdRef.current, currentSession.id)) return;
+                  // Freeze this session before taking the pending-save snapshot. The rest timer
+                  // can otherwise submit another set while completion is awaiting existing saves.
+                  finishingSessionIdRef.current = currentSession.id;
+                  setTimer(null);
                   const mins = Math.round((Date.now() - (sessionStartRef.current || Date.now())) / 60000);
                   const skippedNames = Object.keys(skippedExercises)
                     .filter(key => key.startsWith(sessionKey + "|") && skippedExercises[key])
                     .map(key => key.slice((sessionKey + "|").length));
-                  const feedbackUpdate = await db.updateSession(currentSession.id, {
-                    effort_rating: sessionEffort || null,
-                    feedback_notes: sessionFeedbackNotes || null,
-                    skipped_exercises: skippedNames
+                  const actualDate = localDate();
+                  const completion = await finishSessionAfterSetSaves({
+                    pendingSaves: pendingSetSavesRef.current,
+                    failedSaveKeys: failedSetSavesRef.current.keys(),
+                    sessionId: currentSession.id,
+                    updateFeedback: () => db.updateSession(currentSession.id, {
+                      effort_rating: sessionEffort || null,
+                      feedback_notes: sessionFeedbackNotes || null,
+                      skipped_exercises: skippedNames
+                    }),
+                    finishSession: () => db.finishSession(currentSession.id, mins, actualDate)
                   });
-                  if (!feedbackUpdate) {
+                  if (completion.status === "set_save_failed") {
+                    finishingSessionIdRef.current = null;
+                    setSyncStatus("A set failed to save. Check connection and retry before finishing.");
+                    return;
+                  }
+                  if (completion.status === "feedback_save_failed") {
+                    finishingSessionIdRef.current = null;
                     setSyncStatus("Could not save feedback — check connection and try again");
                     return;
                   }
-                  const completedSession = await db.finishSession(currentSession.id, mins);
-                  if (!completedSession) {
+                  if (completion.status === "finish_failed") {
+                    finishingSessionIdRef.current = null;
                     setSyncStatus("Could not finish session — check connection and try again");
                     return;
-                  }
-                  // Fix date: update session date to actual completion date
-                  const actualDate = localDate();
-                  if (currentSession.date !== actualDate) {
-                    await db.updateSession(currentSession.id, { date: actualDate });
                   }
                   // Save performance data to localStorage for next-session weight/rep suggestions
                   saveSessionPerformance(allSets, sessionKey, week + 1, activeWeeks[week].rir, activeMeso.shortName);
