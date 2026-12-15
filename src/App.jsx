@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { supabase } from "./supabaseClient";
 import AnalyticsDashboard from "./AnalyticsDashboard";
-const { getSetSaveKey, getStartupRecoverySelection, hasFailedSetSavesForSession, settlePendingSetSaves } = require("./workoutSessionIntegrity.cjs");
+const { getSetSaveKey, getStartupRecoverySelection, finishSessionAfterSetSaves } = require("./workoutSessionIntegrity.cjs");
 
 // === SOUND SYSTEM ===
 // iOS issue: AudioContext gets suspended when screen locks or app backgrounds.
@@ -3512,27 +3512,30 @@ export default function App() {
               <button onClick={async () => {
                   if (!currentSession) return;
                   const mins = Math.round((Date.now() - (sessionStartRef.current || Date.now())) / 60000);
-                  // Wait for all set writes that were started by the workout UI.
-                  const saveResults = await settlePendingSetSaves(pendingSetSavesRef.current);
-                  if (saveResults.some(result => result.status === "rejected") || hasFailedSetSavesForSession(failedSetSavesRef.current.keys(), currentSession.id)) {
-                    setSyncStatus("A set failed to save. Check connection and retry before finishing.");
-                    return;
-                  }
                   const skippedNames = Object.keys(skippedExercises)
                     .filter(key => key.startsWith(sessionKey + "|") && skippedExercises[key])
                     .map(key => key.slice((sessionKey + "|").length));
-                  const feedbackUpdate = await db.updateSession(currentSession.id, {
-                    effort_rating: sessionEffort || null,
-                    feedback_notes: sessionFeedbackNotes || null,
-                    skipped_exercises: skippedNames
+                  const actualDate = localDate();
+                  const completion = await finishSessionAfterSetSaves({
+                    pendingSaves: pendingSetSavesRef.current,
+                    failedSaveKeys: failedSetSavesRef.current.keys(),
+                    sessionId: currentSession.id,
+                    updateFeedback: () => db.updateSession(currentSession.id, {
+                      effort_rating: sessionEffort || null,
+                      feedback_notes: sessionFeedbackNotes || null,
+                      skipped_exercises: skippedNames
+                    }),
+                    finishSession: () => db.finishSession(currentSession.id, mins, actualDate)
                   });
-                  if (!feedbackUpdate) {
+                  if (completion.status === "set_save_failed") {
+                    setSyncStatus("A set failed to save. Check connection and retry before finishing.");
+                    return;
+                  }
+                  if (completion.status === "feedback_save_failed") {
                     setSyncStatus("Could not save feedback — check connection and try again");
                     return;
                   }
-                  const actualDate = localDate();
-                  const completedSession = await db.finishSession(currentSession.id, mins, actualDate);
-                  if (!completedSession) {
+                  if (completion.status === "finish_failed") {
                     setSyncStatus("Could not finish session — check connection and try again");
                     return;
                   }
