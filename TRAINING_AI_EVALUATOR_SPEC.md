@@ -74,3 +74,7 @@ This security work must be completed before the evaluator is exposed through the
 ## Release boundary
 
 Development-branch code only. No production UI, database, environment variables, provider credentials, or deployment changes. The user can continue using the existing production workout app unchanged.
+
+## Read-only production evidence dry run
+
+On 2026-12-14, the deterministic analysis output from the production snapshot was passed through `buildTrainingEvaluationRequest` without calling a model provider. The evidence package contained the latest completed week, all four prior calendar weeks (including the sparse one-session week), 17 recent completed sessions, 21 exercises with recent performance history, and 44 valid evidence references. The serialized evidence package was approximately 48 KB. No recent session feedback notes were present in the source data. This confirms evidence packaging works against the real data shape; it does not validate an AI-generated interpretation.
