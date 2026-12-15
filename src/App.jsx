@@ -354,6 +354,19 @@ const db = {
 
     if (resumable.length > 0) {
       const best = resumable[0];
+      // The session may have been created under an earlier date by the old
+      // lookup behavior. When its sets show recent activity, keep its history
+      // date aligned with the date on which it is being resumed.
+      if (best.date !== date) {
+        const { data: refreshed, error: dateError } = await supabase
+          .from('sessions')
+          .update({ date })
+          .eq('id', best.id)
+          .select()
+          .single();
+        if (dateError) throw dateError;
+        Object.assign(best, refreshed);
+      }
       delete best.sets;
       delete best.lastSetActivity;
       return best;
