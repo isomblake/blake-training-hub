@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { supabase } from "./supabaseClient";
 import AnalyticsDashboard from "./AnalyticsDashboard";
-const { getSetSaveKey, getResumableSessions } = require("./workoutSessionIntegrity.cjs");
+const { getSetSaveKey, getResumableSessions, hasFailedSetSavesForSession, settlePendingSetSaves } = require("./workoutSessionIntegrity.cjs");
 
 // === SOUND SYSTEM ===
 // iOS issue: AudioContext gets suspended when screen locks or app backgrounds.
@@ -3540,8 +3540,8 @@ export default function App() {
                   if (!currentSession) return;
                   const mins = Math.round((Date.now() - (sessionStartRef.current || Date.now())) / 60000);
                   // Wait for all set writes that were started by the workout UI.
-                  const saveResults = await Promise.allSettled(Array.from(pendingSetSavesRef.current));
-                  if (saveResults.some(result => result.status === "rejected") || Array.from(failedSetSavesRef.current.keys()).some(key => key.startsWith(currentSession.id + "|"))) {
+                  const saveResults = await settlePendingSetSaves(pendingSetSavesRef.current);
+                  if (saveResults.some(result => result.status === "rejected") || hasFailedSetSavesForSession(failedSetSavesRef.current.keys(), currentSession.id)) {
                     setSyncStatus("A set failed to save. Check connection and retry before finishing.");
                     return;
                   }
