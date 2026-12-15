@@ -3035,6 +3035,7 @@ export default function App() {
     if (!startupRecoveryComplete) return;
     let cancelled = false;
     const loadSession = async () => {
+      let loadStage = "session lookup";
       try {
         setSyncStatus("loading...");
         // Include week number in session lookup so W1 and W2 are separate
@@ -3046,6 +3047,7 @@ export default function App() {
         if (cancelled) return;
 
         if (session) {
+          loadStage = "saved set loading";
           setCurrentSession(session);
           setSessionEffort(session.effort_rating || "");
           setSessionFeedbackNotes(session.feedback_notes || "");
@@ -3076,11 +3078,10 @@ export default function App() {
           setSyncStatus("offline mode");
         }
       } catch (e) {
-        console.error('Load error:', e);
-        // Surface the actual Supabase/session-loading failure for diagnosis.
-        // Keep this read-only: do not alter local or remote workout data.
-        const detail = e?.code ? `${e.code}: ${e?.message || String(e)}` : (e?.message || String(e));
-        if (!cancelled) setSyncStatus(`offline — ${detail.slice(0, 140)}`);
+        console.error(\`Load error during \${loadStage}:\`, e, e?.stack);
+        // Keep the failing phase visible without touching workout data.
+        const detail = e?.code ? \`\${e.code}: \${e?.message || String(e)}\` : (e?.message || String(e));
+        if (!cancelled) setSyncStatus(\`offline — \${loadStage}: \${detail.slice(0, 110)}\`);
       }
       if (!cancelled) setLoaded(true);
     };
