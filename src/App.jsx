@@ -2307,28 +2307,18 @@ function ExerciseCard({ ex, week, weeksConfig, sessionKey, allSets, setAllSets, 
 
   const targetWt = smartTarget || baseTarget;
 
-  const logSet = (setNum, data) => {
+  const logSet = async (setNum, data) => {
+    // Do not show a set as logged or start its rest timer until Supabase confirms it.
+    const saved = await onSync(ex.name, setNum, data.reps, data.wt, data.band, data.rir ?? null, ex.muscles);
+    if (!saved) return;
     setAllSets(prev => {
       const prevEx = prev[exKey] || {};
-      const updatedEx = { ...prevEx, [setNum]: data };
-      // Cascade weight change to remaining UNLOGGED sets
-      for (let s = setNum + 1; s <= totalSets; s++) {
-        if (!prevEx[s]) {
-          // Not logged yet — it'll pick up the new weight from the input default
-          // Nothing to do in state, but we signal via a ref below
-        }
-      }
-      return { ...prev, [exKey]: updatedEx };
+      return { ...prev, [exKey]: { ...prevEx, [setNum]: data } };
     });
-    // Start the visible rest timer immediately after the local set is recorded.
-    // Do this before the asynchronous database sync so a slow or failed save cannot
-    // prevent the user from seeing their rest countdown.
     const isLastSet = setNum >= totalSets;
     if (!(isLastExercise && isLastSet)) {
       onStartRest(wkData.deload ? Math.min(ex.rest, 75) : ex.rest, ex.name, setNum, totalSets);
     }
-    // Database persistence is independent of the local rest-timer interaction.
-    onSync(ex.name, setNum, data.reps, data.wt, data.band, data.rir ?? null, ex.muscles);
   };
 
   const deleteSet = async (setNum) => {
@@ -3284,12 +3274,13 @@ export default function App() {
   }, [timer, r, sessionKey, allSets, activeWeeks, activeMeso, week]);
 
   // Handle logging a set from the timer's NextSetCard
-  const logFromTimer = useCallback((exName, setNum, data, nextSetInfo, dismissTimer) => {
-    const exKey = `${sessionKey}|${exName}`;
-    setAllSets(prev => ({ ...prev, [exKey]: { ...(prev[exKey] || {}), [setNum]: data } }));
+  const logFromTimer = useCallback(async (exName, setNum, data, nextSetInfo, dismissTimer) => {
     const allExercisesForSync = r.sections.flatMap(sec => sec.exercises);
     const curExForSync = allExercisesForSync.find(ex => ex.name === exName);
-    syncToDb(exName, setNum, data.reps, data.wt, data.band, data.rir ?? null, curExForSync ? curExForSync.muscles : null);
+    const saved = await syncToDb(exName, setNum, data.reps, data.wt, data.band, data.rir ?? null, curExForSync ? curExForSync.muscles : null);
+    if (!saved) return;
+    const exKey = `${sessionKey}|${exName}`;
+    setAllSets(prev => ({ ...prev, [exKey]: { ...(prev[exKey] || {}), [setNum]: data } }));
 
     // Start rest timer for next set — unless this is the final set of the session
     if (nextSetInfo) {
@@ -3432,7 +3423,14 @@ export default function App() {
         <div style={{ textAlign: "center", padding: 40, color: C.mut, fontSize: 12 }}>Loading session data...</div>
       )}
 
-      {loaded && (<>
+      {loaded && !currentSession && (
+        <div role="alert" style={{ textAlign: "center", padding: 20, color: C.red, fontSize: 12, background: C.card, borderRadius: 10, marginBottom: 10 }}>
+          <div style={{ fontWeight: 800, marginBottom: 6 }}>Workout unavailable — session not connected</div>
+          <div>{syncStatus || "The workout session could not be loaded from the database."}</div>
+          <div style={{ marginTop: 6 }}>No sets can be logged until the database session is available. Retry by reloading the app.</div>
+        </div>
+      )}
+      {loaded && currentSession && (<>
         {/* Routine tabs */}
         <div style={{ display: "flex", gap: 4, marginBottom: 6, position: "sticky", top: 0, background: C.bg, zIndex: 10, paddingBottom: 4 }}>
           {activeRoutineKeys.map((k, i) => (
