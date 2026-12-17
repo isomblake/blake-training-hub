@@ -553,8 +553,9 @@ const db = {
     // Check both requests: never remove the session card if its records were not deleted.
     const { error: setsError } = await supabase.from('sets').delete().eq('session_id', sessionId);
     if (setsError) throw setsError;
-    const { error: sessionError } = await supabase.from('sessions').delete().eq('id', sessionId);
+    const { data: deletedSession, error: sessionError } = await supabase.from('sessions').delete().eq('id', sessionId).select('id').maybeSingle();
     if (sessionError) throw sessionError;
+    if (!deletedSession) throw new Error('Session deletion returned no deleted row');
     return true;
   },
 
@@ -1811,9 +1812,10 @@ const SetRow = React.memo(function SetRow({ setNum, isLastSet, targetReps, targe
     e.stopPropagation();
     if (isDone || saving) return;
     const r = editReps || targetReps;
-    const w = isBW ? 0 : parseFloat(editWt || targetWt || 0);
+    const weightInput = editWt || targetWt;
+    const w = isBW ? 0 : parseFloat(weightInput);
     const reps = parseInt(r, 10);
-    if (!Number.isInteger(reps) || reps <= 0 || (!isBW && (!Number.isFinite(w) || w < 0))) return;
+    if (!Number.isInteger(reps) || reps <= 0 || (!isBW && (!weightInput || !Number.isFinite(w) || w < 0))) return;
     const data = { reps, wt: w, targetReps: parseInt(targetReps, 10) || null };
     if (band) data.band = band;
     setSaving(true);
