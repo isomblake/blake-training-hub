@@ -345,7 +345,8 @@ const db = {
       .eq('week_number', weekNum)
       .ilike('notes', `%${routineSuffix}%`);
     if (mesoTag) candidateQuery = candidateQuery.ilike('notes', `${mesoTag}%`);
-    const { data: candidates } = await candidateQuery;
+    const { data: candidates, error: candidateError } = await candidateQuery;
+    if (candidateError) throw candidateError;
 
     if (candidates && candidates.length > 0) {
       // Prefer today's session; only reuse older session if today has none
@@ -359,8 +360,9 @@ const db = {
       });
       const best = sorted[0];
       // Upgrade legacy notes to new format
-      if (!best.notes.includes('Meso')) {
-        await supabase.from('sessions').update({ notes: routineKey }).eq('id', best.id);
+      if (!(best.notes || '').includes('Meso')) {
+        const { error: upgradeError } = await supabase.from('sessions').update({ notes: routineKey }).eq('id', best.id);
+        if (upgradeError) throw upgradeError;
       }
       // Strip the sets array we joined for the count
       delete best.sets;
@@ -380,7 +382,8 @@ const db = {
       .select()
       .single();
     
-    if (error) console.error('Session create error:', error);
+    if (error) throw error;
+    if (!data) throw new Error('Session creation returned no saved row');
     return data;
   },
 
@@ -485,7 +488,7 @@ const db = {
     
     if (error) {
       console.error('Load session error:', error);
-      return {};
+      throw error;
     }
 
     // Convert to the allSets format: { "sessionKey|ExerciseName": { 1: {reps, wt}, 2: {reps, wt} } }
@@ -539,7 +542,8 @@ const db = {
       .eq('id', sessionId)
       .select()
       .single();
-    if (error) console.error('Finish session error:', error);
+    if (error) throw error;
+    if (!data) throw new Error('Finishing session returned no saved row');
     return data;
   },
 
@@ -577,7 +581,8 @@ const db = {
       .eq('id', sessionId)
       .select()
       .single();
-    if (error) console.error('Update session error:', error);
+    if (error) throw error;
+    if (!data) throw new Error('Session update returned no saved row');
     return data;
   },
 
@@ -3053,9 +3058,15 @@ export default function App() {
   // Load session from Supabase on mount or when routine/week changes
   useEffect(() => {
     let cancelled = false;
+    // Invalidate the previous session immediately. Never let set logging target
+    // the prior routine/week while the next session is being fetched.
+    setLoaded(false);
+    setCurrentSession(null);
+    setAllSets({});
+    setDbConnected(false);
+    setSyncStatus("loading session...");
     const loadSession = async () => {
       try {
-        setSyncStatus("loading...");
         // Include week number in session lookup so W1 and W2 are separate
         // Map routine to day number: Upper A=D1, Lower A=D2, Upper B=D3, Lower B=D4
         const dayMap = { "Upper A": 1, "Lower A": 2, "Upper B": 3, "Lower B": 4 };
@@ -3109,8 +3120,14 @@ export default function App() {
 
   // Sync a set to Supabase
   const syncToDb = useCallback((exercise, setNum, reps, weight, band, rir, muscles) => {
-    if (!currentSession) return Promise.resolve(null);
-    if (isSessionFinishing(finishingSessionIdRef.current, currentSession.id)) return Promise.resolve(null);
+    if (!currentSession) {
+      setSyncStatus("NOT SAVED — no active session. Wait for session loading to finish and retry this set.");
+      return Promise.resolve(null);
+    }
+    if (isSessionFinishing(finishingSessionIdRef.current, currentSession.id)) {
+      setSyncStatus("NOT SAVED — session is being finalized.");
+      return Promise.resolve(null);
+    }
     setSyncStatus("saving...");
     const saveKey = getSetSaveKey(currentSession.id, exercise, setNum);
     const savePromise = db.logSet(currentSession.id, exercise, setNum, reps, weight, band, rir, muscles)
@@ -3565,7 +3582,14 @@ export default function App() {
                 ← Back to Edit
               </button>
               <button onClick={async () => {
-                  if (!currentSession || isSessionFinishing(finishingSessionIdRef.current, currentSession.id)) return;
+                  if (!currentSession) {
+                    setSyncStatus("Cannot finish: no active database session is loaded. Your workout has not been saved.");
+                    return;
+                  }
+                  if (isSessionFinishing(finishingSessionIdRef.current, currentSession.id)) {
+                    setSyncStatus("Session save is already in progress.");
+                    return;
+                  }
                   // Freeze this session before taking the pending-save snapshot. The rest timer
                   // can otherwise submit another set while completion is awaiting existing saves.
                   finishingSessionIdRef.current = currentSession.id;
