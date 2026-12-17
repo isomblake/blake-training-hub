@@ -2315,11 +2315,15 @@ function ExerciseCard({ ex, week, weeksConfig, sessionKey, allSets, setAllSets, 
       }
       return { ...prev, [exKey]: updatedEx };
     });
-    onSync(ex.name, setNum, data.reps, data.wt, data.band, data.rir ?? null, ex.muscles);
+    // Start the visible rest timer immediately after the local set is recorded.
+    // Do this before the asynchronous database sync so a slow or failed save cannot
+    // prevent the user from seeing their rest countdown.
     const isLastSet = setNum >= totalSets;
     if (!(isLastExercise && isLastSet)) {
       onStartRest(wkData.deload ? Math.min(ex.rest, 75) : ex.rest, ex.name, setNum, totalSets);
     }
+    // Database persistence is independent of the local rest-timer interaction.
+    onSync(ex.name, setNum, data.reps, data.wt, data.band, data.rir ?? null, ex.muscles);
   };
 
   const deleteSet = async (setNum) => {
@@ -3298,6 +3302,18 @@ export default function App() {
     }
   }, [sessionKey, syncToDb, r, activeWeeks, week]);
 
+  // Next-set recommendations are supplementary; they must never prevent the
+  // primary rest countdown from rendering if recommendation data is incomplete.
+  const safeNextSetInfo = (() => {
+    if (!timer) return null;
+    try {
+      return getNextSetInfo();
+    } catch (error) {
+      console.error("Next-set recommendation failed; keeping rest timer active:", error);
+      return null;
+    }
+  })();
+
   const W = { background: C.bg, minHeight: "100vh", color: C.txt, fontFamily: "'SF Pro Display',system-ui,sans-serif", padding: "12px 10px", paddingTop: timer ? 64 : 12, maxWidth: 480, margin: "0 auto", overflowX: "hidden" };
 
   return (
@@ -3311,7 +3327,7 @@ export default function App() {
           setNum={timer.setNum}
           totalSets={timer.totalSets}
           onDone={() => setTimer(null)}
-          nextSetInfo={getNextSetInfo()}
+          nextSetInfo={safeNextSetInfo}
           onLogFromTimer={logFromTimer}
         />
       )}
