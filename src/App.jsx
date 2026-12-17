@@ -550,11 +550,15 @@ const db = {
 
   // Delete a session and all its sets
   async deleteSession(sessionId) {
-    // Check both requests: never remove the session card if its records were not deleted.
-    const { error: setsError } = await supabase.from('sets').delete().eq('session_id', sessionId);
-    if (setsError) throw setsError;
-    const { data: deletedSession, error: sessionError } = await supabase.from('sessions').delete().eq('id', sessionId).select('id').maybeSingle();
-    if (sessionError) throw sessionError;
+    // The sets.session_id foreign key cascades on session deletion. Use one
+    // database statement so the session and its sets are deleted atomically.
+    const { data: deletedSession, error } = await supabase
+      .from('sessions')
+      .delete()
+      .eq('id', sessionId)
+      .select('id')
+      .maybeSingle();
+    if (error) throw error;
     if (!deletedSession) throw new Error('Session deletion returned no deleted row');
     return true;
   },
