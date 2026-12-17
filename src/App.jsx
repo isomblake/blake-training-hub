@@ -3075,36 +3075,46 @@ export default function App() {
         const session = await db.getOrCreateSession(today, weekTag, week + 1, activeWeeks[week].rir);
         if (cancelled) return;
 
-        if (session) {
-          setCurrentSession(session);
-          setSessionEffort(session.effort_rating || "");
-          setSessionFeedbackNotes(session.feedback_notes || "");
-          const persistedSkipped = Array.isArray(session.skipped_exercises) ? session.skipped_exercises : [];
-          const legacySkipped = (() => {
-            try { return JSON.parse(localStorage.getItem("training-hub-skipped-exercises") || "{}"); }
-            catch (e) { return {}; }
-          })();
-          const restoredSkipped = { ...legacySkipped };
-          Object.keys(restoredSkipped).forEach(key => {
-            if (key.startsWith(sessionKey + "|")) delete restoredSkipped[key];
-          });
-          persistedSkipped.forEach(name => { restoredSkipped[sessionKey + "|" + name] = true; });
-          setSkippedExercises(restoredSkipped);
-          setDbConnected(true);
-          const sessionSets = await db.loadSession(session.id);
-          if (cancelled) return;
-
-          // Convert to allSets format
-          const rebuilt = {};
-          Object.entries(sessionSets).forEach(([exName, sets]) => {
-            rebuilt[`${sessionKey}|${exName}`] = sets;
-          });
-          setAllSets(rebuilt);
-          const count = Object.values(sessionSets).reduce((s, ex) => s + Object.keys(ex).length, 0);
-          setSyncStatus(count > 0 ? `restored ${count} sets` : "ready");
-        } else {
-          setSyncStatus("offline mode");
+        if (!session) {
+          if (!cancelled) {
+            setCurrentSession(null);
+            setDbConnected(false);
+            setSyncStatus("No active session could be loaded. Workout logging is disabled to protect your data.");
+          }
+          return;
         }
+
+        // Load persisted sets before exposing the session to the workout UI.
+        // Publishing currentSession earlier allowed the UI to accept input while
+        // its initial database read was still unresolved or had failed.
+        const sessionSets = await db.loadSession(session.id);
+        if (cancelled) return;
+
+        const rebuilt = {};
+        Object.entries(sessionSets).forEach(([exName, sets]) => {
+          rebuilt[`${sessionKey}|${exName}`] = sets;
+        });
+        const count = Object.values(sessionSets).reduce((sum, ex) => sum + Object.keys(ex).length, 0);
+
+        const persistedSkipped = Array.isArray(session.skipped_exercises) ? session.skipped_exercises : [];
+        const legacySkipped = (() => {
+          try { return JSON.parse(localStorage.getItem("training-hub-skipped-exercises") || "{}"); }
+          catch (e) { return {}; }
+        })();
+        const restoredSkipped = { ...legacySkipped };
+        Object.keys(restoredSkipped).forEach(key => {
+          if (key.startsWith(sessionKey + "|")) delete restoredSkipped[key];
+        });
+        persistedSkipped.forEach(name => { restoredSkipped[`${sessionKey}|${name}`] = true; });
+
+        if (cancelled) return;
+        setSessionEffort(session.effort_rating || "");
+        setSessionFeedbackNotes(session.feedback_notes || "");
+        setSkippedExercises(restoredSkipped);
+        setAllSets(rebuilt);
+        setCurrentSession(session);
+        setDbConnected(true);
+        setSyncStatus(count > 0 ? `restored ${count} sets` : "ready");
       } catch (e) {
         console.error('Load error:', e);
         // Surface the actual Supabase/session-loading failure for diagnosis.
