@@ -3302,6 +3302,18 @@ export default function App() {
     }
   }, [sessionKey, syncToDb, r, activeWeeks, week]);
 
+  // Next-set recommendations are supplementary; they must never prevent the
+  // primary rest countdown from rendering if recommendation data is incomplete.
+  const safeNextSetInfo = (() => {
+    if (!timer) return null;
+    try {
+      return getNextSetInfo();
+    } catch (error) {
+      console.error("Next-set recommendation failed; keeping rest timer active:", error);
+      return null;
+    }
+  })();
+
   const W = { background: C.bg, minHeight: "100vh", color: C.txt, fontFamily: "'SF Pro Display',system-ui,sans-serif", padding: "12px 10px", paddingTop: timer ? 64 : 12, maxWidth: 480, margin: "0 auto", overflowX: "hidden" };
 
   return (
@@ -3315,7 +3327,7 @@ export default function App() {
           setNum={timer.setNum}
           totalSets={timer.totalSets}
           onDone={() => setTimer(null)}
-          nextSetInfo={getNextSetInfo()}
+          nextSetInfo={safeNextSetInfo}
           onLogFromTimer={logFromTimer}
         />
       )}
