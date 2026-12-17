@@ -2315,11 +2315,15 @@ function ExerciseCard({ ex, week, weeksConfig, sessionKey, allSets, setAllSets, 
       }
       return { ...prev, [exKey]: updatedEx };
     });
-    onSync(ex.name, setNum, data.reps, data.wt, data.band, data.rir ?? null, ex.muscles);
+    // Start the visible rest timer immediately after the local set is recorded.
+    // Do this before the asynchronous database sync so a slow or failed save cannot
+    // prevent the user from seeing their rest countdown.
     const isLastSet = setNum >= totalSets;
     if (!(isLastExercise && isLastSet)) {
       onStartRest(wkData.deload ? Math.min(ex.rest, 75) : ex.rest, ex.name, setNum, totalSets);
     }
+    // Database persistence is independent of the local rest-timer interaction.
+    onSync(ex.name, setNum, data.reps, data.wt, data.band, data.rir ?? null, ex.muscles);
   };
 
   const deleteSet = async (setNum) => {
