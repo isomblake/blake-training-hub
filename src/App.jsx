@@ -2015,7 +2015,7 @@ function RestTimer({ seconds, exName, setNum, totalSets, onDone, nextSetInfo, on
                 return (
                   <button key={r} onClick={() => {
                       const reps = parseInt(logReps); const w = nsi.isBW ? 0 : parseFloat(logWt);
-                      if (reps && (nsi.isBW || w >= 0)) { onDone(); onLogFromTimer(nsi.exName, nsi.nextSetNum, { reps, wt: w, rir: rirVal, targetReps: parseInt(nsi.targetReps, 10) || null }, nsi); }
+                      if (reps && (nsi.isBW || w >= 0)) { onLogFromTimer(nsi.exName, nsi.nextSetNum, { reps, wt: w, rir: rirVal, targetReps: parseInt(nsi.targetReps, 10) || null }, nsi); }
                     }}
                     style={{ flex: 1, padding: "18px 0", borderRadius: 14, border: `1px solid ${C.pur}55`, background: C.pur + "22", color: C.pur, fontSize: 20, fontWeight: 800, cursor: "pointer" }}>
                     {r}
@@ -2025,7 +2025,7 @@ function RestTimer({ seconds, exName, setNum, totalSets, onDone, nextSetInfo, on
             </div>
             <button onClick={() => {
                 const r = parseInt(logReps); const w = nsi.isBW ? 0 : parseFloat(logWt);
-                if (r && (nsi.isBW || w >= 0)) { onDone(); onLogFromTimer(nsi.exName, nsi.nextSetNum, { reps: r, wt: w, targetReps: parseInt(nsi.targetReps, 10) || null }, nsi); }
+                if (r && (nsi.isBW || w >= 0)) { onLogFromTimer(nsi.exName, nsi.nextSetNum, { reps: r, wt: w, targetReps: parseInt(nsi.targetReps, 10) || null }, nsi); }
               }}
               style={{ padding: "10px 32px", borderRadius: 10, border: `1px solid ${C.grn}44`, background: C.grn + "11", color: C.grn, fontSize: 12, fontWeight: 700, cursor: "pointer", marginBottom: 8 }}>
               Log without RIR ✓
@@ -2034,7 +2034,7 @@ function RestTimer({ seconds, exName, setNum, totalSets, onDone, nextSetInfo, on
         ) : (
           <button onClick={() => {
               const r = parseInt(logReps); const w = nsi.isBW ? 0 : parseFloat(logWt);
-              if (r && (nsi.isBW || w >= 0)) { onDone(); onLogFromTimer(nsi.exName, nsi.nextSetNum, { reps: r, wt: w, targetReps: parseInt(nsi.targetReps, 10) || null }, nsi); }
+              if (r && (nsi.isBW || w >= 0)) { onLogFromTimer(nsi.exName, nsi.nextSetNum, { reps: r, wt: w, targetReps: parseInt(nsi.targetReps, 10) || null }, nsi); }
             }}
             style={{ padding: "16px 60px", borderRadius: 14, border: "none", background: C.grn, color: C.bg, fontSize: 16, fontWeight: 800, cursor: "pointer", marginBottom: 12 }}>
             Log Set {nsi.nextSetNum} ✓
