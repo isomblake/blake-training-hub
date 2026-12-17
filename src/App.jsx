@@ -3177,9 +3177,7 @@ export default function App() {
           setCurrentSession(null);
           setDbConnected(false);
           setSyncStatus("No active session could be loaded. Workout logging is disabled to protect your data.");
-          return;
-        }
-
+        } else {
         // Restore every persisted set before publishing the session to the workout UI.
         const sessionSets = await db.loadSession(session.id);
         if (cancelled) return;
@@ -3208,6 +3206,7 @@ export default function App() {
         setCurrentSession(session);
         setDbConnected(true);
         setSyncStatus(count > 0 ? `restored ${count} sets` : "ready");
+        }
       } catch (e) {
         console.error('Load error:', e);
         // Surface the actual Supabase/session-loading failure for diagnosis.
@@ -3537,7 +3536,14 @@ export default function App() {
         <div style={{ textAlign: "center", padding: 40, color: C.mut, fontSize: 12 }}>Loading session data...</div>
       )}
 
-      {loaded && (<>
+      {loaded && !currentSession && (
+        <div role="alert" style={{ textAlign: "center", padding: 20, color: C.red, fontSize: 12, background: C.card, borderRadius: 10, marginBottom: 10 }}>
+          <div style={{ fontWeight: 800, marginBottom: 6 }}>Workout unavailable — session not loaded</div>
+          <div>{syncStatus || "The workout session could not be loaded from the database."}</div>
+          <div style={{ marginTop: 6 }}>No sets can be logged until the database session is available. Reload the app to retry.</div>
+        </div>
+      )}
+      {loaded && currentSession && (<>
         {/* Routine tabs */}
         <div style={{ display: "flex", gap: 4, marginBottom: 6, position: "sticky", top: 0, background: C.bg, zIndex: 10, paddingBottom: 4 }}>
           {activeRoutineKeys.map((k, i) => (
