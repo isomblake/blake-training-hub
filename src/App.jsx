@@ -2015,7 +2015,7 @@ function RestTimer({ seconds, exName, setNum, totalSets, onDone, nextSetInfo, on
                 return (
                   <button key={r} onClick={() => {
                       const reps = parseInt(logReps); const w = nsi.isBW ? 0 : parseFloat(logWt);
-                      if (reps && (nsi.isBW || w >= 0)) { onDone(); onLogFromTimer(nsi.exName, nsi.nextSetNum, { reps, wt: w, rir: rirVal, targetReps: parseInt(nsi.targetReps, 10) || null }, nsi); }
+                      if (reps && (nsi.isBW || w >= 0)) { onLogFromTimer(nsi.exName, nsi.nextSetNum, { reps, wt: w, rir: rirVal, targetReps: parseInt(nsi.targetReps, 10) || null }, nsi); }
                     }}
                     style={{ flex: 1, padding: "18px 0", borderRadius: 14, border: `1px solid ${C.pur}55`, background: C.pur + "22", color: C.pur, fontSize: 20, fontWeight: 800, cursor: "pointer" }}>
                     {r}
@@ -2025,7 +2025,7 @@ function RestTimer({ seconds, exName, setNum, totalSets, onDone, nextSetInfo, on
             </div>
             <button onClick={() => {
                 const r = parseInt(logReps); const w = nsi.isBW ? 0 : parseFloat(logWt);
-                if (r && (nsi.isBW || w >= 0)) { onDone(); onLogFromTimer(nsi.exName, nsi.nextSetNum, { reps: r, wt: w, targetReps: parseInt(nsi.targetReps, 10) || null }, nsi); }
+                if (r && (nsi.isBW || w >= 0)) { onLogFromTimer(nsi.exName, nsi.nextSetNum, { reps: r, wt: w, targetReps: parseInt(nsi.targetReps, 10) || null }, nsi); }
               }}
               style={{ padding: "10px 32px", borderRadius: 10, border: `1px solid ${C.grn}44`, background: C.grn + "11", color: C.grn, fontSize: 12, fontWeight: 700, cursor: "pointer", marginBottom: 8 }}>
               Log without RIR ✓
@@ -2034,7 +2034,7 @@ function RestTimer({ seconds, exName, setNum, totalSets, onDone, nextSetInfo, on
         ) : (
           <button onClick={() => {
               const r = parseInt(logReps); const w = nsi.isBW ? 0 : parseFloat(logWt);
-              if (r && (nsi.isBW || w >= 0)) { onDone(); onLogFromTimer(nsi.exName, nsi.nextSetNum, { reps: r, wt: w, targetReps: parseInt(nsi.targetReps, 10) || null }, nsi); }
+              if (r && (nsi.isBW || w >= 0)) { onLogFromTimer(nsi.exName, nsi.nextSetNum, { reps: r, wt: w, targetReps: parseInt(nsi.targetReps, 10) || null }, nsi); }
             }}
             style={{ padding: "16px 60px", borderRadius: 14, border: "none", background: C.grn, color: C.bg, fontSize: 16, fontWeight: 800, cursor: "pointer", marginBottom: 12 }}>
             Log Set {nsi.nextSetNum} ✓
@@ -3075,36 +3075,46 @@ export default function App() {
         const session = await db.getOrCreateSession(today, weekTag, week + 1, activeWeeks[week].rir);
         if (cancelled) return;
 
-        if (session) {
-          setCurrentSession(session);
-          setSessionEffort(session.effort_rating || "");
-          setSessionFeedbackNotes(session.feedback_notes || "");
-          const persistedSkipped = Array.isArray(session.skipped_exercises) ? session.skipped_exercises : [];
-          const legacySkipped = (() => {
-            try { return JSON.parse(localStorage.getItem("training-hub-skipped-exercises") || "{}"); }
-            catch (e) { return {}; }
-          })();
-          const restoredSkipped = { ...legacySkipped };
-          Object.keys(restoredSkipped).forEach(key => {
-            if (key.startsWith(sessionKey + "|")) delete restoredSkipped[key];
-          });
-          persistedSkipped.forEach(name => { restoredSkipped[sessionKey + "|" + name] = true; });
-          setSkippedExercises(restoredSkipped);
-          setDbConnected(true);
-          const sessionSets = await db.loadSession(session.id);
-          if (cancelled) return;
-
-          // Convert to allSets format
-          const rebuilt = {};
-          Object.entries(sessionSets).forEach(([exName, sets]) => {
-            rebuilt[`${sessionKey}|${exName}`] = sets;
-          });
-          setAllSets(rebuilt);
-          const count = Object.values(sessionSets).reduce((s, ex) => s + Object.keys(ex).length, 0);
-          setSyncStatus(count > 0 ? `restored ${count} sets` : "ready");
-        } else {
-          setSyncStatus("offline mode");
+        if (!session) {
+          if (!cancelled) {
+            setCurrentSession(null);
+            setDbConnected(false);
+            setSyncStatus("No active session could be loaded. Workout logging is disabled to protect your data.");
+          }
+          return;
         }
+
+        // Load persisted sets before exposing the session to the workout UI.
+        // Publishing currentSession earlier allowed the UI to accept input while
+        // its initial database read was still unresolved or had failed.
+        const sessionSets = await db.loadSession(session.id);
+        if (cancelled) return;
+
+        const rebuilt = {};
+        Object.entries(sessionSets).forEach(([exName, sets]) => {
+          rebuilt[`${sessionKey}|${exName}`] = sets;
+        });
+        const count = Object.values(sessionSets).reduce((sum, ex) => sum + Object.keys(ex).length, 0);
+
+        const persistedSkipped = Array.isArray(session.skipped_exercises) ? session.skipped_exercises : [];
+        const legacySkipped = (() => {
+          try { return JSON.parse(localStorage.getItem("training-hub-skipped-exercises") || "{}"); }
+          catch (e) { return {}; }
+        })();
+        const restoredSkipped = { ...legacySkipped };
+        Object.keys(restoredSkipped).forEach(key => {
+          if (key.startsWith(sessionKey + "|")) delete restoredSkipped[key];
+        });
+        persistedSkipped.forEach(name => { restoredSkipped[`${sessionKey}|${name}`] = true; });
+
+        if (cancelled) return;
+        setSessionEffort(session.effort_rating || "");
+        setSessionFeedbackNotes(session.feedback_notes || "");
+        setSkippedExercises(restoredSkipped);
+        setAllSets(rebuilt);
+        setCurrentSession(session);
+        setDbConnected(true);
+        setSyncStatus(count > 0 ? `restored ${count} sets` : "ready");
       } catch (e) {
         console.error('Load error:', e);
         // Surface the actual Supabase/session-loading failure for diagnosis.
