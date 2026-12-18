@@ -3035,8 +3035,8 @@ export default function App() {
       const completedDays = new Set();
       (sessions || []).forEach(session => {
         if (session.status !== "completed" || typeof session.notes !== "string" || !session.notes.startsWith(prefix)) return;
-        const match = session.notes.slice(prefix.length).match(/^(\\d)(?:-|$)/);
-        if (match) completedDays.add(match[1]);
+        const day = session.notes.slice(prefix.length, prefix.length + 1);
+        if (/^[1-4]$/.test(day)) completedDays.add(day);
       });
       setCompletedWorkoutsThisWeek(completedDays.size);
     }).catch(error => {
