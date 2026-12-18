@@ -523,18 +523,6 @@ const db = {
     return data || [];
   },
 
-  // Fetch completed workout identifiers for the active mesocycle.
-  async getCompletedWorkoutNotes(mesoShortName) {
-    const { data, error } = await supabase
-      .from('sessions')
-      .select('notes')
-      .eq('status', 'completed')
-      .ilike('notes', `${mesoShortName}-W%`)
-      .limit(200);
-    if (error) throw error;
-    return (data || []).map(session => session.notes).filter(Boolean);
-  },
-
   // Fetch active sessions independently of history date ordering. An old session
   // date must not hide a workout that has recent set activity.
   async getInProgressSessions(mesoShortName) {
@@ -3018,9 +3006,6 @@ export default function App() {
   const skipSaveInFlightRef = useRef(false);
   const [sessionStarted, setSessionStarted] = useState(false);
   const [showFinishReview, setShowFinishReview] = useState(false);
-  const [sessionEffort, setSessionEffort] = useState("");
-  const [sessionFeedbackNotes, setSessionFeedbackNotes] = useState("");
-  const [completedWorkoutNotes, setCompletedWorkoutNotes] = useState([]);
   const [mesoIdx, setMesoIdx] = useState(() => getActiveMeso(localDate()));
   const [showAllMesos, setShowAllMesos] = useState(false);
   const activeMeso = MESOCYCLES[mesoIdx];
@@ -3037,27 +3022,6 @@ export default function App() {
   const rKey = activeRoutineKeys[routine];
   const today = localDate();
   const sessionKey = getWorkoutSessionKey(today, activeMeso.id, rKey, week + 1);
-
-  // Keep selector completion indicators tied to persisted completed sessions,
-  // rather than local screen state or the presence of individual sets.
-  useEffect(() => {
-    let cancelled = false;
-    setCompletedWorkoutNotes([]);
-    db.getCompletedWorkoutNotes(activeMeso.shortName)
-      .then(notes => { if (!cancelled) setCompletedWorkoutNotes(notes); })
-      .catch(error => {
-        console.error("Completed workout indicators could not be loaded:", error);
-      });
-    return () => { cancelled = true; };
-  }, [activeMeso.shortName]);
-
-  const isWorkoutComplete = (weekIndex, routineKey) => {
-    const dayMap = { "Upper A": 1, "Lower A": 2, "Upper B": 3, "Lower B": 4 };
-    const dayNum = dayMap[routineKey];
-    if (!dayNum) return false;
-    const expectedNote = `${activeMeso.shortName}-W${weekIndex + 1}D${dayNum}-${routineKey}`;
-    return completedWorkoutNotes.includes(expectedNote);
-  };
 
   // Skip state is stored on the session so it is available to analytics and survives devices.
   const [skippedExercises, setSkippedExercises] = useState({});
@@ -3283,8 +3247,6 @@ export default function App() {
         persistedSkipped.forEach(name => { restoredSkipped[`${sessionKey}|${name}`] = true; });
 
         if (cancelled) return;
-        setSessionEffort(session.effort_rating || "");
-        setSessionFeedbackNotes(session.feedback_notes || "");
         setSkippedExercises(restoredSkipped);
         setAllSets(rebuilt);
         setCurrentSession(session);
@@ -3623,32 +3585,22 @@ export default function App() {
       {loaded && currentSession && (<>
         {/* Routine tabs */}
         <div style={{ display: "flex", gap: 4, marginBottom: 6, position: "sticky", top: 0, background: C.bg, zIndex: 10, paddingBottom: 4 }}>
-          {activeRoutineKeys.map((k, i) => {
-            const complete = isWorkoutComplete(week, k);
-            const selected = i === routine;
-            return (
-              <button key={k} onClick={() => setRoutine(i)}
-                aria-label={`${k}${complete ? ", completed" : ""}`}
-                style={{ flex: 1, padding: "7px 2px", borderRadius: 8, border: `1px solid ${complete ? C.grn : selected ? C.blu : C.bdr}`, background: complete ? C.grn + "24" : selected ? C.blu + "22" : C.card, color: complete ? C.grn : selected ? C.blu : C.mut, fontSize: 11, fontWeight: 700, cursor: "pointer", textAlign: "center" }}>
-                {k}{complete ? " ✓" : ""}<br /><span style={{ fontSize: 8 }}>{activeRoutines[k].day}</span>
-              </button>
-            );
-          })}
+          {activeRoutineKeys.map((k, i) => (
+            <button key={k} onClick={() => setRoutine(i)}
+              style={{ flex: 1, padding: "7px 2px", borderRadius: 8, border: `1px solid ${i === routine ? C.blu : C.bdr}`, background: i === routine ? C.blu + "22" : C.card, color: i === routine ? C.blu : C.mut, fontSize: 11, fontWeight: 700, cursor: "pointer", textAlign: "center" }}>
+              {k}<br /><span style={{ fontSize: 8 }}>{activeRoutines[k].day}</span>
+            </button>
+          ))}
         </div>
 
         {/* Week selector */}
         <div style={{ display: "flex", gap: 3, marginBottom: 8 }}>
-          {activeWeeks.map((w, i) => {
-            const weekComplete = activeRoutineKeys.length > 0 && activeRoutineKeys.every(key => isWorkoutComplete(i, key));
-            const selected = i === week;
-            return (
-              <button key={i} onClick={() => setWeek(i)}
-                aria-label={`Week ${i + 1}${weekComplete ? ", completed" : ""}`}
-                style={{ flex: 1, padding: "4px 2px", borderRadius: 6, border: `1px solid ${weekComplete ? C.grn : selected ? C.pur : C.bdr}`, background: weekComplete ? C.grn + "24" : selected ? C.pur + "22" : "transparent", color: weekComplete ? C.grn : selected ? C.pur : C.mut, fontSize: 10, fontWeight: 700, cursor: "pointer" }}>
-                {w.deload ? (activeMeso.id === "sculpted-strength" ? "W9 DL" : "DL") : `W${i + 1}`}{weekComplete ? " ✓" : ""}
-              </button>
-            );
-          })}
+          {activeWeeks.map((w, i) => (
+            <button key={i} onClick={() => setWeek(i)}
+              style={{ flex: 1, padding: "4px 2px", borderRadius: 6, border: `1px solid ${i === week ? C.pur : C.bdr}`, background: i === week ? C.pur + "22" : "transparent", color: i === week ? C.pur : C.mut, fontSize: 10, fontWeight: 600, cursor: "pointer" }}>
+              {w.deload ? (activeMeso.id === "sculpted-strength" ? "W9 DL" : "DL") : `W${i + 1}`}
+            </button>
+          ))}
         </div>
 
         {/* Week info */}
@@ -3704,28 +3656,6 @@ export default function App() {
             <div style={{ fontSize: 14, fontWeight: 800, color: C.grn, marginBottom: 10 }}>Session Review</div>
             <div style={{ fontSize: 11, color: C.mut, marginBottom: 8 }}>
               {rKey} · {activeWeeks[week].rir} · {Math.round((Date.now() - (sessionStartRef.current || Date.now())) / 60000)} min
-            </div>
-
-            {/* Session feedback */}
-            <div style={{ marginTop: 12, marginBottom: 12, padding: 10, background: C.c2, borderRadius: 8 }}>
-              <div style={{ fontSize: 11, fontWeight: 700, color: C.txt, marginBottom: 7 }}>How did the workout feel overall?</div>
-              <div style={{ display: "flex", gap: 6 }}>
-                {["Easy", "Moderate", "Hard"].map(level => (
-                  <button key={level} onClick={() => setSessionEffort(level)}
-                    style={{ flex: 1, padding: "9px 4px", borderRadius: 7, border: `1px solid ${sessionEffort === level ? C.blu : C.bdr}`, background: sessionEffort === level ? C.blu + "22" : "transparent", color: sessionEffort === level ? C.blu : C.mut, fontSize: 11, fontWeight: 700, cursor: "pointer" }}>
-                    {level}
-                  </button>
-                ))}
-              </div>
-              <div style={{ fontSize: 10, color: C.mut, marginTop: 10, marginBottom: 5 }}>Notes (optional)</div>
-              <textarea
-                value={sessionFeedbackNotes}
-                onChange={e => setSessionFeedbackNotes(e.target.value)}
-                placeholder="Anything worth remembering about this workout?"
-                rows={3}
-                style={{ width: "100%", boxSizing: "border-box", resize: "vertical", padding: 9, borderRadius: 7, border: `1px solid ${C.bdr}`, background: C.card, color: C.txt, fontSize: 12, lineHeight: 1.4 }}
-              />
-              <div style={{ fontSize: 9, color: C.mut, marginTop: 4 }}>On iPhone, use the keyboard microphone to dictate. Your wording is saved as entered.</div>
             </div>
 
             {/* Review each exercise */}
@@ -3806,8 +3736,6 @@ export default function App() {
                     failedSaveKeys: failedSetSavesRef.current.keys(),
                     sessionId: currentSession.id,
                     updateFeedback: () => db.updateSession(currentSession.id, {
-                      effort_rating: sessionEffort || null,
-                      feedback_notes: sessionFeedbackNotes || null,
                       skipped_exercises: skippedNames
                     }),
                     finishSession: () => db.finishSession(currentSession.id, mins, actualDate)
@@ -3819,7 +3747,7 @@ export default function App() {
                   }
                   if (completion.status === "feedback_save_failed") {
                     finishingSessionIdRef.current = null;
-                    setSyncStatus("Could not save feedback — check connection and try again");
+                    setSyncStatus("Could not save skipped exercises — check connection and try again");
                     return;
                   }
                   if (completion.status === "finish_failed") {
@@ -3827,12 +3755,6 @@ export default function App() {
                     setSyncStatus("Could not finish session — check connection and try again");
                     return;
                   }
-                  // Refresh the selector's completion state immediately after the database
-                  // confirms this session is completed.
-                  const dayMap = { "Upper A": 1, "Lower A": 2, "Upper B": 3, "Lower B": 4 };
-                  const completedNote = `${activeMeso.shortName}-W${week + 1}D${dayMap[rKey]}-${rKey}`;
-                  setCompletedWorkoutNotes(prev => prev.includes(completedNote) ? prev : [...prev, completedNote]);
-
                   // Save performance data to localStorage for next-session weight/rep suggestions
                   saveSessionPerformance(allSets, sessionKey, week + 1, activeWeeks[week].rir, activeMeso.shortName);
                   // Advance to next routine in cycle
