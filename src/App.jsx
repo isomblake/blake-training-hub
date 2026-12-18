@@ -341,7 +341,8 @@ const db = {
     const mesoTag = routineKey.match(/^(Meso \d+)/)?.[1];
     let candidateQuery = supabase
       .from('sessions')
-      .select('*, sets(id)')
+      .select('*, sets(id, created_at)')
+      .eq('status', 'in_progress')
       .eq('week_number', weekNum)
       .ilike('notes', `%${routineSuffix}%`);
     if (mesoTag) candidateQuery = candidateQuery.ilike('notes', `${mesoTag}%`);
@@ -349,9 +350,11 @@ const db = {
     if (candidateError) throw candidateError;
 
     if (candidates && candidates.length > 0) {
-      // Prefer today's session; only reuse older session if today has none
+      // Reuse an empty session created for today, or a recently active unfinished
+      // session. Never attach a new workout to a completed or stale session.
       const todaySessions = candidates.filter(c => c.date === date);
-      const pool = todaySessions.length > 0 ? todaySessions : candidates;
+      const resumableSessions = getResumableSessions(candidates, date);
+      const pool = todaySessions.length > 0 ? todaySessions : resumableSessions;
       const sorted = [...pool].sort((a, b) => {
         const aCount = a.sets?.length || 0;
         const bCount = b.sets?.length || 0;
@@ -359,6 +362,9 @@ const db = {
         return new Date(b.created_at) - new Date(a.created_at);
       });
       const best = sorted[0];
+      if (!best) {
+        // No valid unfinished session exists; create a fresh session below.
+      } else {
       // Upgrade legacy notes to new format
       if (!(best.notes || '').includes('Meso')) {
         const { error: upgradeError } = await supabase.from('sessions').update({ notes: routineKey }).eq('id', best.id);
@@ -367,6 +373,7 @@ const db = {
       // Strip the sets array we joined for the count
       delete best.sets;
       return best;
+      }
     }
 
     // Create new session
