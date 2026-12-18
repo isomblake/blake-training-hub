@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { supabase } from "./supabaseClient";
 import AnalyticsDashboard from "./AnalyticsDashboard";
-const { isSessionFinishing, getSetSaveKey, getResumableSessions, getStartupRecoverySelection, finishSessionAfterSetSaves } = require("./workoutSessionIntegrity.cjs");
+const { getWorkoutSessionKey, isSessionFinishing, getSetSaveKey, getResumableSessions, getStartupRecoverySelection, finishSessionAfterSetSaves } = require("./workoutSessionIntegrity.cjs");
 
 // === SOUND SYSTEM ===
 // iOS issue: AudioContext gets suspended when screen locks or app backgrounds.
@@ -3012,7 +3012,7 @@ export default function App() {
   const r = activeRoutines[activeRoutineKeys[routine]];
   const rKey = activeRoutineKeys[routine];
   const today = localDate();
-  const sessionKey = today + "-" + rKey.replace(/\s+/g, "") + "-W" + (week + 1);
+  const sessionKey = getWorkoutSessionKey(today, activeMeso.id, rKey, week + 1);
   // Skip state is stored on the session so it is available to analytics and survives devices.
   const [skippedExercises, setSkippedExercises] = useState({});
   const toggleExerciseSkip = useCallback((key, exerciseName) => {
