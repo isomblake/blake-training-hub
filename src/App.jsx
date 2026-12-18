@@ -3574,7 +3574,9 @@ export default function App() {
 
       {/* WORKOUT VIEW — use display:none instead of unmounting to preserve typed data */}
       <div style={{ display: view === "workout" ? "block" : "none" }}>
-      {!loaded && showSessionLoading && (\n        <div style={{ textAlign: "center", padding: 40, color: C.mut, fontSize: 12 }}>Loading session data...</div>\n      )}
+      {!loaded && showSessionLoading && (
+        <div style={{ textAlign: "center", padding: 40, color: C.mut, fontSize: 12 }}>Loading session data...</div>
+      )}
 
       {loaded && !currentSession && (
         <div role="alert" style={{ textAlign: "center", padding: 20, color: C.red, fontSize: 12, background: C.card, borderRadius: 10, marginBottom: 10 }}>
