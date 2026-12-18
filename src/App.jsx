@@ -2042,7 +2042,7 @@ function RestTimer({ seconds, exName, setNum, totalSets, onDone, nextSetInfo, on
         onDone();
       }
     }
-  }, [elapsed, seconds]);
+  }, [elapsed, seconds, nextSetInfo, onLogFromTimer, onDone]);
 
   const remaining = Math.max(seconds - elapsed, 0);
   const isOver = elapsed >= seconds;
@@ -3679,8 +3679,8 @@ export default function App() {
             <div style={{ fontSize: 10, color: doneExercises === totalExercises ? C.grn : C.mut, fontWeight: 600 }}>
               {doneExercises}/{totalExercises}
             </div>
-            <div style={{ fontSize: 9, color: completedWorkoutsThisWeek >= 3 ? C.grn : C.mut, fontWeight: 700, marginTop: 3, whiteSpace: "nowrap" }}>
-              {Math.min(completedWorkoutsThisWeek, 3)} of 3 workouts
+            <div style={{ fontSize: 9, color: completedWorkoutsThisWeek >= 4 ? C.grn : C.mut, fontWeight: 700, marginTop: 3, whiteSpace: "nowrap" }}>
+              {Math.min(completedWorkoutsThisWeek, 4)} of 4 workouts
             </div>
           </div>
         </div>
