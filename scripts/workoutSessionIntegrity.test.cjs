@@ -73,6 +73,20 @@ const historyRecovery = getStartupRecoverySelection(
 );
 assert.deepEqual(historyRecovery, { source: "history", routineIndex: 0, weekIndex: 3, sessionId: "last-completed" });
 
+const sameDayCompletionRecovery = getStartupRecoverySelection(
+  [],
+  [
+    { id: "same-day-earlier", status: "completed", date: "2026-12-17", created_at: "2026-12-17T13:00:00Z", notes: "Meso 6-W2D1-Upper A", sets: [{ created_at: "2026-12-17T14:00:00Z" }] },
+    { id: "same-day-later", status: "completed", date: "2026-12-17", created_at: "2026-12-17T15:00:00Z", notes: "Meso 6-W3D2-Lower A", sets: [{ created_at: "2026-12-17T16:00:00Z" }] }
+  ],
+  "Meso 6", "2026-12-18", routineKeys, 5
+);
+assert.deepEqual(
+  sameDayCompletionRecovery,
+  { source: "history", routineIndex: 2, weekIndex: 2, sessionId: "same-day-later" },
+  "when multiple sessions share a date, recovery should advance from the most recently active one"
+);
+
 const noRecovery = getStartupRecoverySelection([], [], "Meso 6", "2026-12-15", routineKeys, 5);
 assert.equal(noRecovery.source, "none");
 
