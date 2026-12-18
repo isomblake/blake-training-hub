@@ -1,5 +1,12 @@
 // Pure helpers for workout session selection and save tracking.
 // Kept free of Supabase/React so the critical rules can be unit tested.
+function getNextHistorySetNumber(existingSets) {
+  return (existingSets || []).reduce(
+    (max, set) => Math.max(max, Number(set?.set_number) || 0),
+    0
+  ) + 1;
+}
+
 function getWorkoutSessionKey(date, mesoId, routineKey, weekNumber) {
   return date + "-" + mesoId + "-" + routineKey.replace(/\s+/g, "") + "-W" + weekNumber;
 }
@@ -159,6 +166,7 @@ async function finishSessionAfterSetSaves({ pendingSaves, failedSaveKeys, sessio
 }
 
 module.exports = {
+  getNextHistorySetNumber,
   getWorkoutSessionKey,
   isSessionFinishing,
   getSetSaveKey,
