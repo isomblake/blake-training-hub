@@ -2993,6 +2993,7 @@ export default function App() {
   const [timer, setTimer] = useState(null);
   const [timerKey, setTimerKey] = useState(0);
   const [loaded, setLoaded] = useState(false);
+  const [showSessionLoading, setShowSessionLoading] = useState(false);
   const [startupSelectionReady, setStartupSelectionReady] = useState(false);
   const [currentSession, setCurrentSession] = useState(null);
   const [syncStatus, setSyncStatus] = useState("");
@@ -3188,6 +3189,17 @@ export default function App() {
       console.log('Meso 3 DB setup complete');
     })().catch(console.error);
   }, []);
+
+  // Avoid flashing a loading message for fast workout/week/mesocycle switches.
+  // The session remains unavailable for logging until the existing load completes.
+  useEffect(() => {
+    if (loaded) {
+      setShowSessionLoading(false);
+      return undefined;
+    }
+    const timer = setTimeout(() => setShowSessionLoading(true), 300);
+    return () => clearTimeout(timer);
+  }, [loaded]);
 
   // Load session only after startup recovery has selected the correct routine/week.
   useEffect(() => {
@@ -3562,9 +3574,7 @@ export default function App() {
 
       {/* WORKOUT VIEW — use display:none instead of unmounting to preserve typed data */}
       <div style={{ display: view === "workout" ? "block" : "none" }}>
-      {!loaded && (
-        <div style={{ textAlign: "center", padding: 40, color: C.mut, fontSize: 12 }}>Loading session data...</div>
-      )}
+      {!loaded && showSessionLoading && (\n        <div style={{ textAlign: "center", padding: 40, color: C.mut, fontSize: 12 }}>Loading session data...</div>\n      )}
 
       {loaded && !currentSession && (
         <div role="alert" style={{ textAlign: "center", padding: 20, color: C.red, fontSize: 12, background: C.card, borderRadius: 10, marginBottom: 10 }}>
