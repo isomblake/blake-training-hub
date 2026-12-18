@@ -43,6 +43,33 @@ function getResumableSessions(candidates, date, days = 7) {
     );
 }
 
+function selectBestWorkoutSession(candidates, date) {
+  const rows = candidates || [];
+  const todaySessions = rows.filter(session =>
+    session && session.status === "in_progress" && session.date === date
+  );
+  const resumableSessions = getResumableSessions(rows, date);
+
+  // Keep both today's empty placeholder and any recently active older session.
+  // A same-day empty placeholder must not hide a real workout with saved sets.
+  const unique = new Map();
+  [...todaySessions, ...resumableSessions].forEach(session => {
+    if (session && session.id) unique.set(session.id, session);
+  });
+
+  const activityTime = session => (session.sets || []).reduce(
+    (latest, set) => Math.max(latest, set.created_at ? new Date(set.created_at).getTime() : 0),
+    0
+  );
+  return [...unique.values()].sort((a, b) => {
+    const activityDifference = activityTime(b) - activityTime(a);
+    if (activityDifference !== 0) return activityDifference;
+    const countDifference = (b.sets || []).length - (a.sets || []).length;
+    if (countDifference !== 0) return countDifference;
+    return new Date(b.created_at || 0) - new Date(a.created_at || 0);
+  })[0] || null;
+}
+
 function getStartupRecoverySelection(activeSessions, recentSessions, mesoShortName, date, routineKeys, weekCount) {
   const routineOrder = ["Upper A", "Lower A", "Upper B", "Lower B"];
   const active = getResumableSessions(
@@ -136,6 +163,7 @@ module.exports = {
   isSessionFinishing,
   getSetSaveKey,
   getResumableSessions,
+  selectBestWorkoutSession,
   getStartupRecoverySelection,
   hasFailedSetSavesForSession,
   settlePendingSetSaves,
