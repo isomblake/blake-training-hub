@@ -1,6 +1,10 @@
 process.env.TZ = "America/Chicago";
 const assert = require("node:assert/strict");
-const { getWorkoutSessionKey, isSessionFinishing, getSetSaveKey, getResumableSessions, selectBestWorkoutSession, getStartupRecoverySelection, hasFailedSetSavesForSession, settlePendingSetSaves, finishSessionAfterSetSaves } = require("../src/workoutSessionIntegrity.js");
+const { getNextHistorySetNumber, getWorkoutSessionKey, isSessionFinishing, getSetSaveKey, getResumableSessions, selectBestWorkoutSession, getStartupRecoverySelection, hasFailedSetSavesForSession, settlePendingSetSaves, finishSessionAfterSetSaves } = require("../src/workoutSessionIntegrity.js");
+
+assert.equal(getNextHistorySetNumber([]), 1);
+assert.equal(getNextHistorySetNumber([{ set_number: 1 }, { set_number: 3 }]), 4, "adding after a deleted middle set must not reuse an existing set number");
+assert.equal(getNextHistorySetNumber([{ set_number: "2" }, { set_number: 5 }]), 6);
 
 assert.equal(getWorkoutSessionKey("2026-12-17", "rp-meso-6", "Upper A", 4), "2026-12-17-rp-meso-6-UpperA-W4");
 assert.notEqual(getWorkoutSessionKey("2026-12-17", "rp-meso-5", "Upper A", 4), getWorkoutSessionKey("2026-12-17", "rp-meso-6", "Upper A", 4));
