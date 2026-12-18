@@ -1,5 +1,9 @@
 // Pure helpers for workout session selection and save tracking.
 // Kept free of Supabase/React so the critical rules can be unit tested.
+function getWorkoutSessionKey(date, mesoId, routineKey, weekNumber) {
+  return date + "-" + mesoId + "-" + routineKey.replace(/\s+/g, "") + "-W" + weekNumber;
+}
+
 function isSessionFinishing(finishingSessionId, sessionId) {
   return !!sessionId && finishingSessionId === sessionId;
 }
@@ -128,6 +132,7 @@ async function finishSessionAfterSetSaves({ pendingSaves, failedSaveKeys, sessio
 }
 
 module.exports = {
+  getWorkoutSessionKey,
   isSessionFinishing,
   getSetSaveKey,
   getResumableSessions,
