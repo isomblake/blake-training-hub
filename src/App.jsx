@@ -468,13 +468,17 @@ const db = {
     if (exerciseError) throw exerciseError;
     if (!ex) throw new Error(`Exercise not found while deleting set: ${exerciseName}`);
 
-    const { error } = await supabase
+    const { data: deletedSet, error } = await supabase
       .from('sets')
       .delete()
       .eq('session_id', sessionId)
       .eq('exercise_id', ex.id)
-      .eq('set_number', setNumber);
+      .eq('set_number', setNumber)
+      .select('id')
+      .maybeSingle();
     if (error) throw error;
+    if (!deletedSet) throw new Error('Set deletion returned no deleted row');
+    return deletedSet;
   },
 
   // Load all sets for a session
