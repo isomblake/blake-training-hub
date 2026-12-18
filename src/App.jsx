@@ -2985,6 +2985,7 @@ export default function App() {
   const [timer, setTimer] = useState(null);
   const [timerKey, setTimerKey] = useState(0);
   const [loaded, setLoaded] = useState(false);
+  const [startupSelectionReady, setStartupSelectionReady] = useState(false);
   const [currentSession, setCurrentSession] = useState(null);
   const [syncStatus, setSyncStatus] = useState("");
   const [dbConnected, setDbConnected] = useState(false);
@@ -3034,39 +3035,41 @@ export default function App() {
   }, [skippedExercises, currentSession, sessionKey]);
 
 
-  // Auto-detect next routine based on last completed session (current meso only)
+  // Resolve workout recovery before creating/loading a session. Without this gate,
+  // the initial default routine/week can create an orphan session before history
+  // selection finishes and changes the workout shown to the user.
   useEffect(() => {
-    db.getRecentSessions(20).then(sessions => {
-      const routineOrder = ["Upper A", "Lower A", "Upper B", "Lower B"];
-      // Filter to current meso's completed sessions
-      const completed = sessions.filter(s =>
-        s.status === "completed" && s.notes && routineOrder.some(r => s.notes.includes(r))
-        && s.notes.includes(activeMeso.shortName)
-      );
-      if (completed.length === 0) return;
-      const last = completed[0];
-      const lastMatch = last.notes.match(/(Upper [AB]|Lower [AB])/);
-      if (!lastMatch) return;
-      const lastIdx = routineOrder.indexOf(lastMatch[1]);
-      if (lastIdx === -1) return;
-      const nextIdx = (lastIdx + 1) % routineOrder.length;
-      const nextKey = routineOrder[nextIdx];
-      const appIdx = activeRoutineKeys.indexOf(nextKey);
-      if (appIdx !== -1 && appIdx !== routine) setRoutine(appIdx);
-
-      // Extract week from last session notes (e.g. "Meso 1-W2D4-Lower B" → week 2)
-      const weekMatch = last.notes.match(/W(\d+)D/);
-      if (weekMatch) {
-        const lastWeek = parseInt(weekMatch[1]);
-        // If D4 was last (wrapping to D1), advance to next week
-        const targetWeek = nextIdx === 0 ? lastWeek + 1 : lastWeek;
-        const weekIdx = targetWeek - 1; // 0-indexed
-        if (weekIdx >= 0 && weekIdx < activeWeeks.length && weekIdx !== week) {
-          setWeek(weekIdx);
+    let cancelled = false;
+    (async () => {
+      try {
+        const [activeSessions, recentSessions] = await Promise.all([
+          db.getInProgressSessions(activeMeso.shortName),
+          db.getRecentSessions(20)
+        ]);
+        const selection = getStartupRecoverySelection(
+          activeSessions,
+          recentSessions,
+          activeMeso.shortName,
+          today,
+          activeRoutineKeys,
+          activeWeeks.length
+        );
+        if (cancelled) return;
+        if (selection.routineIndex != null) setRoutine(selection.routineIndex);
+        if (selection.weekIndex != null) setWeek(selection.weekIndex);
+        setStartupSelectionReady(true);
+      } catch (error) {
+        console.error("Workout startup recovery failed:", error);
+        if (!cancelled) {
+          // Do not create a new session using an unverified default routine/week.
+          setSyncStatus("Unable to verify workout history. Reload or check your connection; no new workout session was created.");
+          setLoaded(true);
         }
       }
-    }).catch(() => {});
+    })();
+    return () => { cancelled = true; };
   }, []);
+
 
 
   // One-time: rename exercise with degree symbol so DB matches app
@@ -3166,8 +3169,9 @@ export default function App() {
     })().catch(console.error);
   }, []);
 
-  // Load session from Supabase on mount or when routine/week changes
+  // Load session only after startup recovery has selected the correct routine/week.
   useEffect(() => {
+    if (!startupSelectionReady) return;
     let cancelled = false;
     // Invalidate the previous session immediately. Never let set logging target
     // the prior routine/week while the next session is being fetched.
