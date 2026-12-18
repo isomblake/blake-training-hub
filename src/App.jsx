@@ -349,21 +349,22 @@ const db = {
     const { data: candidates, error: candidateError } = await candidateQuery;
     if (candidateError) throw candidateError;
 
-    if (candidates && candidates.length > 0) {
-      // Reuse a valid unfinished session first.
-      const best = selectBestWorkoutSession(candidates, date);
-      if (best) {
-        if (!(best.notes || '').includes('Meso')) {
-          const { error: upgradeError } = await supabase.from('sessions').update({ notes: routineKey }).eq('id', best.id);
-          if (upgradeError) throw upgradeError;
-        }
-        delete best.sets;
-        return best;
+    const best = candidates && candidates.length > 0
+      ? selectBestWorkoutSession(candidates, date)
+      : null;
+
+    // A newer empty in-progress shell must never hide a completed historical workout.
+    // Prefer an in-progress session only when it actually contains saved sets.
+    if (best && Array.isArray(best.sets) && best.sets.length > 0) {
+      if (!(best.notes || '').includes('Meso')) {
+        const { error: upgradeError } = await supabase.from('sessions').update({ notes: routineKey }).eq('id', best.id);
+        if (upgradeError) throw upgradeError;
       }
+      delete best.sets;
+      return best;
     }
 
-    // When browsing a prior mesocycle/week/day, show its saved completed workout
-    // instead of silently creating a blank session that hides all green completion.
+    // Look for the completed historical record before reusing an empty session shell.
     let completedQuery = supabase
       .from('sessions')
       .select('*')
@@ -376,6 +377,13 @@ const db = {
     const { data: completedSessions, error: completedError } = await completedQuery;
     if (completedError) throw completedError;
     if (completedSessions && completedSessions.length > 0) return completedSessions[0];
+
+    // If no completed record exists, reuse the empty in-progress shell rather than
+    // creating duplicates. Create a new row only when neither kind exists.
+    if (best) {
+      delete best.sets;
+      return best;
+    }
 
     // Create new session only when no unfinished or completed record exists
     const { data, error } = await supabase
