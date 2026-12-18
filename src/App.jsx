@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { supabase } from "./supabaseClient";
 import AnalyticsDashboard from "./AnalyticsDashboard";
-const { getWorkoutSessionKey, isSessionFinishing, getSetSaveKey, getResumableSessions, getStartupRecoverySelection, finishSessionAfterSetSaves } = require("./workoutSessionIntegrity.js");
+const { getWorkoutSessionKey, isSessionFinishing, getSetSaveKey, getResumableSessions, selectBestWorkoutSession, getStartupRecoverySelection, finishSessionAfterSetSaves } = require("./workoutSessionIntegrity.js");
 
 // === SOUND SYSTEM ===
 // iOS issue: AudioContext gets suspended when screen locks or app backgrounds.
@@ -352,16 +352,7 @@ const db = {
     if (candidates && candidates.length > 0) {
       // Reuse an empty session created for today, or a recently active unfinished
       // session. Never attach a new workout to a completed or stale session.
-      const todaySessions = candidates.filter(c => c.date === date);
-      const resumableSessions = getResumableSessions(candidates, date);
-      const pool = todaySessions.length > 0 ? todaySessions : resumableSessions;
-      const sorted = [...pool].sort((a, b) => {
-        const aCount = a.sets?.length || 0;
-        const bCount = b.sets?.length || 0;
-        if (bCount !== aCount) return bCount - aCount;
-        return new Date(b.created_at) - new Date(a.created_at);
-      });
-      const best = sorted[0];
+      const best = selectBestWorkoutSession(candidates, date);
       if (!best) {
         // No valid unfinished session exists; create a fresh session below.
       } else {
