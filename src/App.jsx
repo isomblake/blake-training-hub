@@ -1702,6 +1702,18 @@ const ROUTINE_KEYS = Object.keys(MESO1_ROUTINES);
 const fmtRest = s => s >= 60 ? `${Math.floor(s/60)}:${(s%60).toString().padStart(2,'0')}` : `${s}s`;
 const fmtTimer = s => `${Math.floor(s/60)}:${(s%60).toString().padStart(2,'0')}`;
 
+function getProgrammedSetCount(ex, weekData, weekIndex) {
+  if (!ex) return 0;
+  if (weekData?.deload) return 2;
+  const addedSets = ex.addSets
+    ? Object.entries(ex.addSets).reduce(
+        (sum, [weekNumber, count]) => sum + (parseInt(weekNumber, 10) <= weekIndex + 1 ? count : 0),
+        0
+      )
+    : 0;
+  return ex.sets + addedSets;
+}
+
 // Local date in YYYY-MM-DD format (not UTC, so it doesn't shift at midnight UTC)
 const localDate = () => {
   const d = new Date();
@@ -2240,10 +2252,8 @@ function ExerciseCard({ ex, week, weeksConfig, sessionKey, allSets, setAllSets, 
   const logged = allSets[exKey] || {};
   const numDone = Object.keys(logged).length;
   const wkData = (weeksConfig || WEEKS)[week];
-  const addedSets = (!wkData.deload && ex.addSets)
-    ? Object.entries(ex.addSets).reduce((a, [w, n]) => a + (parseInt(w) <= week + 1 ? n : 0), 0)
-    : 0;
-  const totalSets = wkData.deload ? 2 : ex.sets + addedSets;
+  const totalSets = getProgrammedSetCount(ex, wkData, week);
+  const addedSets = wkData.deload ? 0 : totalSets - ex.sets;
   const allDone = skipped || numDone >= totalSets;
   const calibrationActive = !!ex.calibration && !wkData.deload
     && (!ex.calibrationWeeks || ex.calibrationWeeks.includes(week + 1));
@@ -3300,7 +3310,8 @@ export default function App() {
   const doneExercises = r.sections.reduce((s, sec) => {
     return s + sec.exercises.filter(ex => {
       const key = `${sessionKey}|${ex.name}`;
-      return !!skippedExercises[key] || Object.keys(allSets[key] || {}).length >= ex.sets;
+      return !!skippedExercises[key] ||
+        Object.keys(allSets[key] || {}).length >= getProgrammedSetCount(ex, activeWeeks[week], week);
     }).length;
   }, 0);
 
@@ -3345,11 +3356,7 @@ export default function App() {
     const logged = allSets[exKey] || {};
     const nextSetNum = timer.setNum + 1;
 
-    const deloadSets = 2;
-    const addedSets = (!wkData.deload && currentEx.addSets)
-      ? Object.entries(currentEx.addSets).reduce((sum, [w, n]) => sum + (parseInt(w, 10) <= week + 1 ? n : 0), 0)
-      : 0;
-    const currentTotalSets = wkData.deload ? deloadSets : currentEx.sets + addedSets;
+    const currentTotalSets = getProgrammedSetCount(currentEx, wkData, week);
 
     const getSmartRecommendation = (ex, minStep, baseTarget) => {
       const perfKey = 'training-hub-perf-' + activeMeso.shortName.replace(/\s+/g, '-');
@@ -3397,10 +3404,7 @@ export default function App() {
     const recommendation = getSmartRecommendation(nextEx, minStep, baseTarget);
     const targetWt = recommendation.weight;
     const targetReps = String(recommendation.targetReps != null ? recommendation.targetReps : (activeMeso.shortName === "Meso 5" ? getMeso5TargetReps(nextEx) : (activeMeso.shortName === "Meso 6" && nextEx.targetReps != null ? nextEx.targetReps : nextEx.reps.split("-").at(-1))));
-    const nextAddedSets = (!wkData.deload && nextEx.addSets)
-      ? Object.entries(nextEx.addSets).reduce((sum, [w, n]) => sum + (parseInt(w, 10) <= week + 1 ? n : 0), 0)
-      : 0;
-    const nextTotalSets = wkData.deload ? deloadSets : nextEx.sets + nextAddedSets;
+    const nextTotalSets = getProgrammedSetCount(nextEx, wkData, week);
     const isLastEx = currentIdx + 1 === allExercises.length - 1;
     return { exName: nextEx.name, muscles: nextEx.muscles, nextSetNum: 1, totalSets: nextTotalSets, targetReps, targetWt, isBW: !nextEx.wt && nextEx.wt !== 0, restSeconds: nextEx.rest, isLastExInSession: isLastEx, isNewExercise: true };
   }, [timer, r, sessionKey, allSets, activeWeeks, activeMeso, week]);
@@ -3420,10 +3424,9 @@ export default function App() {
       const isLastExercise = allExercises[allExercises.length - 1]?.name === exName;
       const currentEx = allExercises.find(ex => ex.name === exName);
       const isDeload = activeWeeks[week]?.deload;
-      const addedSets = (!isDeload && currentEx?.addSets)
-        ? Object.entries(currentEx.addSets).reduce((sum, [w, n]) => sum + (parseInt(w, 10) <= week + 1 ? n : 0), 0)
-        : 0;
-      const currentTotalSets = isDeload ? 2 : (currentEx ? currentEx.sets + addedSets : nextSetInfo.totalSets);
+      const currentTotalSets = currentEx
+        ? getProgrammedSetCount(currentEx, activeWeeks[week], week)
+        : nextSetInfo.totalSets;
       const isLastSet = currentEx && setNum >= currentTotalSets;
       const isFinalSetOfSession = isLastExercise && isLastSet;
 
