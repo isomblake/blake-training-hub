@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { supabase } from "./supabaseClient";
 import AnalyticsDashboard from "./AnalyticsDashboard";
-const { getWorkoutSessionKey, isSessionFinishing, getSetSaveKey, getResumableSessions, selectBestWorkoutSession, getStartupRecoverySelection, finishSessionAfterSetSaves } = require("./workoutSessionIntegrity.js");
+const { getNextHistorySetNumber, getWorkoutSessionKey, isSessionFinishing, getSetSaveKey, getResumableSessions, selectBestWorkoutSession, getStartupRecoverySelection, finishSessionAfterSetSaves } = require("./workoutSessionIntegrity.js");
 
 // === SOUND SYSTEM ===
 // iOS issue: AudioContext gets suspended when screen locks or app backgrounds.
@@ -2772,7 +2772,7 @@ function HistoryView({ active = false }) {
                         </button>
                       </div>
                     ) : (
-                      <button onClick={() => { setAddingSet({ sessionId: session.id, exName: ex.name, muscles: ex.muscles, nextNum: (ex.sets || []).reduce((max, set) => Math.max(max, Number(set.set_number) || 0), 0) + 1 }); setAddSetFields({ reps: '', weight: '' }); }}
+                      <button onClick={() => { setAddingSet({ sessionId: session.id, exName: ex.name, muscles: ex.muscles, nextNum: getNextHistorySetNumber(ex.sets) }); setAddSetFields({ reps: '', weight: '' }); }}
                         style={{ marginTop: 4, marginLeft: 8, padding: "2px 10px", borderRadius: 4, border: `1px solid ${C.bdr}`, background: "transparent", color: C.mut, fontSize: 9, cursor: "pointer" }}>
                         + set
                       </button>
