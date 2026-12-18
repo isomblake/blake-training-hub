@@ -1,6 +1,9 @@
 process.env.TZ = "America/Chicago";
 const assert = require("node:assert/strict");
-const { isSessionFinishing, getSetSaveKey, getResumableSessions, getStartupRecoverySelection, hasFailedSetSavesForSession, settlePendingSetSaves, finishSessionAfterSetSaves } = require("../src/workoutSessionIntegrity.cjs");
+const { getWorkoutSessionKey, isSessionFinishing, getSetSaveKey, getResumableSessions, getStartupRecoverySelection, hasFailedSetSavesForSession, settlePendingSetSaves, finishSessionAfterSetSaves } = require("../src/workoutSessionIntegrity.cjs");
+
+assert.equal(getWorkoutSessionKey("2026-12-17", "rp-meso-6", "Upper A", 4), "2026-12-17-rp-meso-6-UpperA-W4");
+assert.notEqual(getWorkoutSessionKey("2026-12-17", "rp-meso-5", "Upper A", 4), getWorkoutSessionKey("2026-12-17", "rp-meso-6", "Upper A", 4));
 
 assert.equal(isSessionFinishing("session-a", "session-a"), true);
 assert.equal(isSessionFinishing("session-a", "session-b"), false);
