@@ -26,3 +26,5 @@ jobs:
         run: npm run test:integrity
       - name: Build production bundle
         run: npm run build
+      - name: Verify workout helper is bundled as executable code
+        run: npm run test:runtime-bundle
