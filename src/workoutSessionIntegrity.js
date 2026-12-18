@@ -97,11 +97,21 @@ function getStartupRecoverySelection(activeSessions, recentSessions, mesoShortNa
     };
   }
 
-  const completed = (recentSessions || []).filter(session =>
-    session.status === "completed" && session.notes &&
-    routineOrder.some(routine => session.notes.includes(routine)) &&
-    session.notes.includes(mesoShortName)
-  );
+  const completed = (recentSessions || [])
+    .filter(session =>
+      session.status === "completed" && session.notes &&
+      routineOrder.some(routine => session.notes.includes(routine)) &&
+      session.notes.includes(mesoShortName)
+    )
+    .sort((a, b) => {
+      const lastActivity = session => (session.sets || []).reduce(
+        (latest, set) => Math.max(latest, set.created_at ? new Date(set.created_at).getTime() : 0),
+        0
+      );
+      return lastActivity(b) - lastActivity(a) ||
+        String(b.date || "").localeCompare(String(a.date || "")) ||
+        new Date(b.created_at || 0) - new Date(a.created_at || 0);
+    });
   const last = completed[0];
   if (!last) return { source: "none", routineIndex: null, weekIndex: null, sessionId: null };
 
