@@ -3199,7 +3199,7 @@ export default function App() {
     }
     const timer = setTimeout(() => setShowSessionLoading(true), 300);
     return () => clearTimeout(timer);
-  }, [loaded]);
+  }, [loaded, sessionKey]);
 
   // Load session only after startup recovery has selected the correct routine/week.
   useEffect(() => {
