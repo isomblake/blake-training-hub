@@ -2998,6 +2998,7 @@ export default function App() {
   const pendingSetSavesRef = useRef(new Set());
   const failedSetSavesRef = useRef(new Map());
   const finishingSessionIdRef = useRef(null);
+  const skipSaveInFlightRef = useRef(false);
   const [sessionStarted, setSessionStarted] = useState(false);
   const [showFinishReview, setShowFinishReview] = useState(false);
   const [sessionEffort, setSessionEffort] = useState("");
@@ -3020,21 +3021,32 @@ export default function App() {
   const sessionKey = getWorkoutSessionKey(today, activeMeso.id, rKey, week + 1);
   // Skip state is stored on the session so it is available to analytics and survives devices.
   const [skippedExercises, setSkippedExercises] = useState({});
-  const toggleExerciseSkip = useCallback((key, exerciseName) => {
+  const toggleExerciseSkip = useCallback(async (key) => {
+    if (!currentSession || isSessionFinishing(finishingSessionIdRef.current, currentSession.id)) {
+      setSyncStatus("Skip change not saved — no editable workout session is available.");
+      return false;
+    }
+    if (skipSaveInFlightRef.current) return false;
+    skipSaveInFlightRef.current = true;
     const next = { ...skippedExercises };
     if (next[key]) delete next[key];
     else next[key] = true;
-    setSkippedExercises(next);
-    try { localStorage.setItem("training-hub-skipped-exercises", JSON.stringify(next)); } catch (e) {}
-    if (currentSession) {
-      const skippedNames = Object.keys(next)
-        .filter(k => k.startsWith(sessionKey + "|") && next[k])
-        .map(k => k.slice((sessionKey + "|").length));
-      db.updateSession(currentSession.id, { skipped_exercises: skippedNames })
-        .then(updated => {
-          if (updated) setCurrentSession(prev => prev?.id === updated.id ? { ...prev, ...updated } : prev);
-        })
-        .catch(error => console.error("Skip save error:", error));
+    const skippedNames = Object.keys(next)
+      .filter(k => k.startsWith(sessionKey + "|") && next[k])
+      .map(k => k.slice((sessionKey + "|").length));
+    try {
+      const updated = await db.updateSession(currentSession.id, { skipped_exercises: skippedNames });
+      setSkippedExercises(next);
+      try { localStorage.setItem("training-hub-skipped-exercises", JSON.stringify(next)); } catch (e) {}
+      setCurrentSession(prev => prev?.id === updated.id ? { ...prev, ...updated } : prev);
+      setSyncStatus("skip saved ✓");
+      return true;
+    } catch (error) {
+      console.error("Skip save error:", error);
+      setSyncStatus("Skip change not saved — retry the skip action.");
+      return false;
+    } finally {
+      skipSaveInFlightRef.current = false;
     }
   }, [skippedExercises, currentSession, sessionKey]);
 
@@ -3707,6 +3719,10 @@ export default function App() {
                 ← Back to Edit
               </button>
               <button onClick={async () => {
+                  if (skipSaveInFlightRef.current) {
+                    setSyncStatus("Wait for the exercise skip change to finish saving before completing the workout.");
+                    return;
+                  }
                   if (!currentSession) {
                     setSyncStatus("Cannot finish: no active database session is loaded. Your workout has not been saved.");
                     return;
