@@ -2772,7 +2772,7 @@ function HistoryView({ active = false }) {
                         </button>
                       </div>
                     ) : (
-                      <button onClick={() => { setAddingSet({ sessionId: session.id, exName: ex.name, muscles: ex.muscles, nextNum: ex.sets.length + 1 }); setAddSetFields({ reps: '', weight: '' }); }}
+                      <button onClick={() => { setAddingSet({ sessionId: session.id, exName: ex.name, muscles: ex.muscles, nextNum: (ex.sets || []).reduce((max, set) => Math.max(max, Number(set.set_number) || 0), 0) + 1 }); setAddSetFields({ reps: '', weight: '' }); }}
                         style={{ marginTop: 4, marginLeft: 8, padding: "2px 10px", borderRadius: 4, border: `1px solid ${C.bdr}`, background: "transparent", color: C.mut, fontSize: 9, cursor: "pointer" }}>
                         + set
                       </button>
