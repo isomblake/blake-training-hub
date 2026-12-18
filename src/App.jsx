@@ -2502,7 +2502,7 @@ function ExerciseCard({ ex, week, weeksConfig, sessionKey, allSets, setAllSets, 
 // ============================================================
 // HISTORY VIEW
 // ============================================================
-function HistoryView() {
+function HistoryView({ active = false }) {
   const [sessions, setSessions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [expandedId, setExpandedId] = useState(null);
@@ -2518,7 +2518,10 @@ function HistoryView() {
   const [historyError, setHistoryError] = useState("");
 
   useEffect(() => {
+    if (!active) return;
     let cancelled = false;
+    setLoading(true);
+    setHistoryError("");
     db.getRecentSessions(200)
       .then(data => {
         if (!cancelled) setSessions(data.filter(s => s.sets && s.sets.length > 0));
@@ -2529,7 +2532,7 @@ function HistoryView() {
       })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, []);
+  }, [active]);
 
   if (loading) return <div style={{ padding: 40, textAlign: "center", color: C.mut, fontSize: 12 }}>Loading history...</div>;
   if (sessions.length === 0 && !historyError) return <div style={{ padding: 40, textAlign: "center", color: C.mut, fontSize: 12 }}>No past workouts yet.</div>;
@@ -3544,7 +3547,7 @@ export default function App() {
 
       {/* HISTORY VIEW */}
       <div style={{ display: view === "history" ? "block" : "none" }}>
-        <HistoryView />
+        <HistoryView active={view === "history"} />
       </div><div style={{ display: view === "analytics" ? "block" : "none" }}><AnalyticsView /></div>
 
       {/* WORKOUT VIEW — use display:none instead of unmounting to preserve typed data */}
