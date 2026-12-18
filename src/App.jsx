@@ -350,24 +350,34 @@ const db = {
     if (candidateError) throw candidateError;
 
     if (candidates && candidates.length > 0) {
-      // Reuse an empty session created for today, or a recently active unfinished
-      // session. Never attach a new workout to a completed or stale session.
+      // Reuse a valid unfinished session first.
       const best = selectBestWorkoutSession(candidates, date);
-      if (!best) {
-        // No valid unfinished session exists; create a fresh session below.
-      } else {
-      // Upgrade legacy notes to new format
-      if (!(best.notes || '').includes('Meso')) {
-        const { error: upgradeError } = await supabase.from('sessions').update({ notes: routineKey }).eq('id', best.id);
-        if (upgradeError) throw upgradeError;
-      }
-      // Strip the sets array we joined for the count
-      delete best.sets;
-      return best;
+      if (best) {
+        if (!(best.notes || '').includes('Meso')) {
+          const { error: upgradeError } = await supabase.from('sessions').update({ notes: routineKey }).eq('id', best.id);
+          if (upgradeError) throw upgradeError;
+        }
+        delete best.sets;
+        return best;
       }
     }
 
-    // Create new session
+    // When browsing a prior mesocycle/week/day, show its saved completed workout
+    // instead of silently creating a blank session that hides all green completion.
+    let completedQuery = supabase
+      .from('sessions')
+      .select('*')
+      .eq('status', 'completed')
+      .eq('week_number', weekNum)
+      .ilike('notes', `%${routineSuffix}%`)
+      .order('created_at', { ascending: false })
+      .limit(10);
+    if (mesoTag) completedQuery = completedQuery.ilike('notes', `${mesoTag}%`);
+    const { data: completedSessions, error: completedError } = await completedQuery;
+    if (completedError) throw completedError;
+    if (completedSessions && completedSessions.length > 0) return completedSessions[0];
+
+    // Create new session only when no unfinished or completed record exists
     const { data, error } = await supabase
       .from('sessions')
       .insert({
@@ -380,6 +390,19 @@ const db = {
       .select()
       .single();
     
+    if (error) throw error;
+    if (!data) throw new Error('Session creation returned no saved row');
+    return data;
+  },
+
+  // Explicitly create a fresh editable session when the user starts training
+  // from a completed historical workout. Historical records remain untouched.
+  async createWorkoutSession(date, routineKey, weekNum, rir) {
+    const { data, error } = await supabase
+      .from('sessions')
+      .insert({ date, week_number: weekNum, rir, status: 'in_progress', notes: routineKey })
+      .select()
+      .single();
     if (error) throw error;
     if (!data) throw new Error('Session creation returned no saved row');
     return data;
@@ -3303,8 +3326,8 @@ export default function App() {
 
   // Sync a set to Supabase
   const syncToDb = useCallback((exercise, setNum, reps, weight, band, rir, muscles) => {
-    if (!currentSession) {
-      setSyncStatus("NOT SAVED — no active session. Wait for session loading to finish and retry this set.");
+    if (!currentSession || currentSession.status === "completed") {
+      setSyncStatus("NOT SAVED — start a new session before changing a completed workout.");
       return Promise.resolve(null);
     }
     if (isSessionFinishing(finishingSessionIdRef.current, currentSession.id)) {
@@ -3675,7 +3698,33 @@ export default function App() {
         {/* Finish Session + Export */}
         {!sessionStarted ? (
           <div style={{ marginTop: 16 }}>
-            <button onClick={() => { sessionStartRef.current = Date.now(); setSessionStarted(true); }}
+            <button onClick={async () => {
+              try {
+                if (currentSession?.status === "completed") {
+                  setSyncStatus("starting new session...");
+                  const dayMap = { "Upper A": 1, "Lower A": 2, "Upper B": 3, "Lower B": 4 };
+                  const dayNum = dayMap[rKey] || (activeRoutineKeys.indexOf(rKey) + 1);
+                  const fresh = await db.createWorkoutSession(today, `${activeMeso.shortName}-W${week + 1}D${dayNum}-${rKey}`, week + 1, activeWeeks[week].rir);
+                  setCurrentSession(fresh);
+                  setAllSets(prev => {
+                    const next = { ...prev };
+                    Object.keys(next).forEach(key => { if (key.startsWith(sessionKey + "|")) delete next[key]; });
+                    return next;
+                  });
+                  setSkippedExercises(prev => {
+                    const next = { ...prev };
+                    Object.keys(next).forEach(key => { if (key.startsWith(sessionKey + "|")) delete next[key]; });
+                    return next;
+                  });
+                  setSyncStatus("ready");
+                }
+                sessionStartRef.current = Date.now();
+                setSessionStarted(true);
+              } catch (error) {
+                console.error("Could not start a fresh workout session:", error);
+                setSyncStatus("Could not start session — " + (error?.message || "try again"));
+              }
+            }}
               style={{ width: "100%", padding: "14px", borderRadius: 10, border: `1px solid ${C.blu}44`, background: C.blu + "11", color: C.blu, fontSize: 13, fontWeight: 700, cursor: "pointer" }}>
               ▶ Start Session
             </button>
