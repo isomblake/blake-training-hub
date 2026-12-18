@@ -12,7 +12,8 @@
   "scripts": {
     "start": "react-scripts start",
     "build": "react-scripts build",
-    "test:integrity": "node scripts/workoutSessionIntegrity.test.cjs"
+    "test:integrity": "node scripts/workoutSessionIntegrity.test.cjs",
+    "test:runtime-bundle": "node scripts/check-runtime-bundle.cjs"
   },
   "browserslist": {
     "production": [
