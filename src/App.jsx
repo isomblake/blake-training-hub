@@ -3006,8 +3006,6 @@ export default function App() {
   const skipSaveInFlightRef = useRef(false);
   const [sessionStarted, setSessionStarted] = useState(false);
   const [showFinishReview, setShowFinishReview] = useState(false);
-  const [sessionEffort, setSessionEffort] = useState("");
-  const [sessionFeedbackNotes, setSessionFeedbackNotes] = useState("");
   const [mesoIdx, setMesoIdx] = useState(() => getActiveMeso(localDate()));
   const [showAllMesos, setShowAllMesos] = useState(false);
   const activeMeso = MESOCYCLES[mesoIdx];
@@ -3249,8 +3247,6 @@ export default function App() {
         persistedSkipped.forEach(name => { restoredSkipped[`${sessionKey}|${name}`] = true; });
 
         if (cancelled) return;
-        setSessionEffort(session.effort_rating || "");
-        setSessionFeedbackNotes(session.feedback_notes || "");
         setSkippedExercises(restoredSkipped);
         setAllSets(rebuilt);
         setCurrentSession(session);
@@ -3662,28 +3658,6 @@ export default function App() {
               {rKey} · {activeWeeks[week].rir} · {Math.round((Date.now() - (sessionStartRef.current || Date.now())) / 60000)} min
             </div>
 
-            {/* Session feedback */}
-            <div style={{ marginTop: 12, marginBottom: 12, padding: 10, background: C.c2, borderRadius: 8 }}>
-              <div style={{ fontSize: 11, fontWeight: 700, color: C.txt, marginBottom: 7 }}>How did the workout feel overall?</div>
-              <div style={{ display: "flex", gap: 6 }}>
-                {["Easy", "Moderate", "Hard"].map(level => (
-                  <button key={level} onClick={() => setSessionEffort(level)}
-                    style={{ flex: 1, padding: "9px 4px", borderRadius: 7, border: `1px solid ${sessionEffort === level ? C.blu : C.bdr}`, background: sessionEffort === level ? C.blu + "22" : "transparent", color: sessionEffort === level ? C.blu : C.mut, fontSize: 11, fontWeight: 700, cursor: "pointer" }}>
-                    {level}
-                  </button>
-                ))}
-              </div>
-              <div style={{ fontSize: 10, color: C.mut, marginTop: 10, marginBottom: 5 }}>Notes (optional)</div>
-              <textarea
-                value={sessionFeedbackNotes}
-                onChange={e => setSessionFeedbackNotes(e.target.value)}
-                placeholder="Anything worth remembering about this workout?"
-                rows={3}
-                style={{ width: "100%", boxSizing: "border-box", resize: "vertical", padding: 9, borderRadius: 7, border: `1px solid ${C.bdr}`, background: C.card, color: C.txt, fontSize: 12, lineHeight: 1.4 }}
-              />
-              <div style={{ fontSize: 9, color: C.mut, marginTop: 4 }}>On iPhone, use the keyboard microphone to dictate. Your wording is saved as entered.</div>
-            </div>
-
             {/* Review each exercise */}
             {r.sections.map((sec, si) => (
               <div key={si}>
@@ -3762,8 +3736,6 @@ export default function App() {
                     failedSaveKeys: failedSetSavesRef.current.keys(),
                     sessionId: currentSession.id,
                     updateFeedback: () => db.updateSession(currentSession.id, {
-                      effort_rating: sessionEffort || null,
-                      feedback_notes: sessionFeedbackNotes || null,
                       skipped_exercises: skippedNames
                     }),
                     finishSession: () => db.finishSession(currentSession.id, mins, actualDate)
@@ -3775,7 +3747,7 @@ export default function App() {
                   }
                   if (completion.status === "feedback_save_failed") {
                     finishingSessionIdRef.current = null;
-                    setSyncStatus("Could not save feedback — check connection and try again");
+                    setSyncStatus("Could not save skipped exercises — check connection and try again");
                     return;
                   }
                   if (completion.status === "finish_failed") {
