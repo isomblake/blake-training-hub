@@ -3235,7 +3235,7 @@ export default function App() {
     };
     loadSession();
     return () => { cancelled = true; };
-  }, [today, rKey, week, sessionKey]);
+  }, [startupSelectionReady, today, rKey, week, sessionKey]);
 
   // Sync a set to Supabase
   const syncToDb = useCallback((exercise, setNum, reps, weight, band, rir, muscles) => {
