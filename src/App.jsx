@@ -3016,12 +3016,36 @@ export default function App() {
     ? MESO4_ROUTINES
     : activeMeso.routines;
   const [soundOn, setSoundOn] = useState(false);
+  const [completedWorkoutsRefresh, setCompletedWorkoutsRefresh] = useState(0);
+  const [completedWorkoutsThisWeek, setCompletedWorkoutsThisWeek] = useState(0);
 
   const activeRoutineKeys = Object.keys(activeRoutines);
   const r = activeRoutines[activeRoutineKeys[routine]];
   const rKey = activeRoutineKeys[routine];
   const today = localDate();
   const sessionKey = getWorkoutSessionKey(today, activeMeso.id, rKey, week + 1);
+
+  // Weekly completion is based only on saved, completed Supabase sessions.
+  // Count distinct training days so duplicate completed records cannot inflate progress.
+  useEffect(() => {
+    let cancelled = false;
+    db.getRecentSessions(200).then(sessions => {
+      if (cancelled) return;
+      const prefix = `${activeMeso.shortName}-W${week + 1}D`;
+      const completedDays = new Set();
+      (sessions || []).forEach(session => {
+        if (session.status !== "completed" || typeof session.notes !== "string" || !session.notes.startsWith(prefix)) return;
+        const match = session.notes.slice(prefix.length).match(/^(\\d)(?:-|$)/);
+        if (match) completedDays.add(match[1]);
+      });
+      setCompletedWorkoutsThisWeek(completedDays.size);
+    }).catch(error => {
+      console.error("Weekly workout completion load failed:", error);
+      if (!cancelled) setCompletedWorkoutsThisWeek(0);
+    });
+    return () => { cancelled = true; };
+  }, [activeMeso.shortName, week, completedWorkoutsRefresh]);
+
 
   // Skip state is stored on the session so it is available to analytics and survives devices.
   const [skippedExercises, setSkippedExercises] = useState({});
@@ -3609,8 +3633,8 @@ export default function App() {
             <span style={{ fontSize: 14, fontWeight: 800, color: activeWeeks[week].deload ? C.org : C.pur }}>{activeWeeks[week].rir}</span>
             <span style={{ fontSize: 10, color: C.mut, marginLeft: 8 }}>{activeWeeks[week].note}</span>
           </div>
-          <div style={{ fontSize: 10, color: doneExercises === totalExercises ? C.grn : C.mut, fontWeight: 600 }}>
-            {doneExercises}/{totalExercises}
+          <div style={{ fontSize: 10, color: completedWorkoutsThisWeek >= 3 ? C.grn : C.mut, fontWeight: 700, whiteSpace: "nowrap" }}>
+            {Math.min(completedWorkoutsThisWeek, 3)} of 3 workouts
           </div>
         </div>
 
@@ -3757,6 +3781,7 @@ export default function App() {
                   }
                   // Save performance data to localStorage for next-session weight/rep suggestions
                   saveSessionPerformance(allSets, sessionKey, week + 1, activeWeeks[week].rir, activeMeso.shortName);
+                  setCompletedWorkoutsRefresh(value => value + 1);
                   // Advance to next routine in cycle
                   const nextRoutine = (routine + 1) % activeRoutineKeys.length;
                   // If wrapping back to D1, advance to next week
