@@ -523,6 +523,18 @@ const db = {
     return data || [];
   },
 
+  // Fetch completed workout identifiers for the active mesocycle.
+  async getCompletedWorkoutNotes(mesoShortName) {
+    const { data, error } = await supabase
+      .from('sessions')
+      .select('notes')
+      .eq('status', 'completed')
+      .ilike('notes', `${mesoShortName}-W%`)
+      .limit(200);
+    if (error) throw error;
+    return (data || []).map(session => session.notes).filter(Boolean);
+  },
+
   // Fetch active sessions independently of history date ordering. An old session
   // date must not hide a workout that has recent set activity.
   async getInProgressSessions(mesoShortName) {
@@ -2993,6 +3005,7 @@ export default function App() {
   const [timer, setTimer] = useState(null);
   const [timerKey, setTimerKey] = useState(0);
   const [loaded, setLoaded] = useState(false);
+  const [showSessionLoading, setShowSessionLoading] = useState(false);
   const [startupSelectionReady, setStartupSelectionReady] = useState(false);
   const [currentSession, setCurrentSession] = useState(null);
   const [syncStatus, setSyncStatus] = useState("");
@@ -3007,6 +3020,7 @@ export default function App() {
   const [showFinishReview, setShowFinishReview] = useState(false);
   const [sessionEffort, setSessionEffort] = useState("");
   const [sessionFeedbackNotes, setSessionFeedbackNotes] = useState("");
+  const [completedWorkoutNotes, setCompletedWorkoutNotes] = useState([]);
   const [mesoIdx, setMesoIdx] = useState(() => getActiveMeso(localDate()));
   const [showAllMesos, setShowAllMesos] = useState(false);
   const activeMeso = MESOCYCLES[mesoIdx];
@@ -3023,6 +3037,28 @@ export default function App() {
   const rKey = activeRoutineKeys[routine];
   const today = localDate();
   const sessionKey = getWorkoutSessionKey(today, activeMeso.id, rKey, week + 1);
+
+  // Keep selector completion indicators tied to persisted completed sessions,
+  // rather than local screen state or the presence of individual sets.
+  useEffect(() => {
+    let cancelled = false;
+    setCompletedWorkoutNotes([]);
+    db.getCompletedWorkoutNotes(activeMeso.shortName)
+      .then(notes => { if (!cancelled) setCompletedWorkoutNotes(notes); })
+      .catch(error => {
+        console.error("Completed workout indicators could not be loaded:", error);
+      });
+    return () => { cancelled = true; };
+  }, [activeMeso.shortName]);
+
+  const isWorkoutComplete = (weekIndex, routineKey) => {
+    const dayMap = { "Upper A": 1, "Lower A": 2, "Upper B": 3, "Lower B": 4 };
+    const dayNum = dayMap[routineKey];
+    if (!dayNum) return false;
+    const expectedNote = `${activeMeso.shortName}-W${weekIndex + 1}D${dayNum}-${routineKey}`;
+    return completedWorkoutNotes.includes(expectedNote);
+  };
+
   // Skip state is stored on the session so it is available to analytics and survives devices.
   const [skippedExercises, setSkippedExercises] = useState({});
   const toggleExerciseSkip = useCallback(async (key) => {
@@ -3188,6 +3224,17 @@ export default function App() {
       console.log('Meso 3 DB setup complete');
     })().catch(console.error);
   }, []);
+
+  // Avoid flashing a loading message for fast workout/week/mesocycle switches.
+  // The session remains unavailable for logging until the existing load completes.
+  useEffect(() => {
+    if (loaded) {
+      setShowSessionLoading(false);
+      return undefined;
+    }
+    const timer = setTimeout(() => setShowSessionLoading(true), 300);
+    return () => clearTimeout(timer);
+  }, [loaded, sessionKey]);
 
   // Load session only after startup recovery has selected the correct routine/week.
   useEffect(() => {
@@ -3562,7 +3609,7 @@ export default function App() {
 
       {/* WORKOUT VIEW — use display:none instead of unmounting to preserve typed data */}
       <div style={{ display: view === "workout" ? "block" : "none" }}>
-      {!loaded && (
+      {!loaded && showSessionLoading && (
         <div style={{ textAlign: "center", padding: 40, color: C.mut, fontSize: 12 }}>Loading session data...</div>
       )}
 
@@ -3576,22 +3623,32 @@ export default function App() {
       {loaded && currentSession && (<>
         {/* Routine tabs */}
         <div style={{ display: "flex", gap: 4, marginBottom: 6, position: "sticky", top: 0, background: C.bg, zIndex: 10, paddingBottom: 4 }}>
-          {activeRoutineKeys.map((k, i) => (
-            <button key={k} onClick={() => setRoutine(i)}
-              style={{ flex: 1, padding: "7px 2px", borderRadius: 8, border: `1px solid ${i === routine ? C.blu : C.bdr}`, background: i === routine ? C.blu + "22" : C.card, color: i === routine ? C.blu : C.mut, fontSize: 11, fontWeight: 700, cursor: "pointer", textAlign: "center" }}>
-              {k}<br /><span style={{ fontSize: 8 }}>{activeRoutines[k].day}</span>
-            </button>
-          ))}
+          {activeRoutineKeys.map((k, i) => {
+            const complete = isWorkoutComplete(week, k);
+            const selected = i === routine;
+            return (
+              <button key={k} onClick={() => setRoutine(i)}
+                aria-label={`${k}${complete ? ", completed" : ""}`}
+                style={{ flex: 1, padding: "7px 2px", borderRadius: 8, border: `1px solid ${complete ? C.grn : selected ? C.blu : C.bdr}`, background: complete ? C.grn + "24" : selected ? C.blu + "22" : C.card, color: complete ? C.grn : selected ? C.blu : C.mut, fontSize: 11, fontWeight: 700, cursor: "pointer", textAlign: "center" }}>
+                {k}{complete ? " ✓" : ""}<br /><span style={{ fontSize: 8 }}>{activeRoutines[k].day}</span>
+              </button>
+            );
+          })}
         </div>
 
         {/* Week selector */}
         <div style={{ display: "flex", gap: 3, marginBottom: 8 }}>
-          {activeWeeks.map((w, i) => (
-            <button key={i} onClick={() => setWeek(i)}
-              style={{ flex: 1, padding: "4px 2px", borderRadius: 6, border: `1px solid ${i === week ? C.pur : C.bdr}`, background: i === week ? C.pur + "22" : "transparent", color: i === week ? C.pur : C.mut, fontSize: 10, fontWeight: 600, cursor: "pointer" }}>
-              {w.deload ? (activeMeso.id === "sculpted-strength" ? "W9 DL" : "DL") : `W${i + 1}`}
-            </button>
-          ))}
+          {activeWeeks.map((w, i) => {
+            const weekComplete = activeRoutineKeys.length > 0 && activeRoutineKeys.every(key => isWorkoutComplete(i, key));
+            const selected = i === week;
+            return (
+              <button key={i} onClick={() => setWeek(i)}
+                aria-label={`Week ${i + 1}${weekComplete ? ", completed" : ""}`}
+                style={{ flex: 1, padding: "4px 2px", borderRadius: 6, border: `1px solid ${weekComplete ? C.grn : selected ? C.pur : C.bdr}`, background: weekComplete ? C.grn + "24" : selected ? C.pur + "22" : "transparent", color: weekComplete ? C.grn : selected ? C.pur : C.mut, fontSize: 10, fontWeight: 700, cursor: "pointer" }}>
+                {w.deload ? (activeMeso.id === "sculpted-strength" ? "W9 DL" : "DL") : `W${i + 1}`}{weekComplete ? " ✓" : ""}
+              </button>
+            );
+          })}
         </div>
 
         {/* Week info */}
@@ -3770,6 +3827,12 @@ export default function App() {
                     setSyncStatus("Could not finish session — check connection and try again");
                     return;
                   }
+                  // Refresh the selector's completion state immediately after the database
+                  // confirms this session is completed.
+                  const dayMap = { "Upper A": 1, "Lower A": 2, "Upper B": 3, "Lower B": 4 };
+                  const completedNote = `${activeMeso.shortName}-W${week + 1}D${dayMap[rKey]}-${rKey}`;
+                  setCompletedWorkoutNotes(prev => prev.includes(completedNote) ? prev : [...prev, completedNote]);
+
                   // Save performance data to localStorage for next-session weight/rep suggestions
                   saveSessionPerformance(allSets, sessionKey, week + 1, activeWeeks[week].rir, activeMeso.shortName);
                   // Advance to next routine in cycle
