@@ -1,6 +1,6 @@
 process.env.TZ = "America/Chicago";
 const assert = require("node:assert/strict");
-const { getWorkoutSessionKey, isSessionFinishing, getSetSaveKey, getResumableSessions, getStartupRecoverySelection, hasFailedSetSavesForSession, settlePendingSetSaves, finishSessionAfterSetSaves } = require("../src/workoutSessionIntegrity.js");
+const { getWorkoutSessionKey, isSessionFinishing, getSetSaveKey, getResumableSessions, selectBestWorkoutSession, getStartupRecoverySelection, hasFailedSetSavesForSession, settlePendingSetSaves, finishSessionAfterSetSaves } = require("../src/workoutSessionIntegrity.js");
 
 assert.equal(getWorkoutSessionKey("2026-12-17", "rp-meso-6", "Upper A", 4), "2026-12-17-rp-meso-6-UpperA-W4");
 assert.notEqual(getWorkoutSessionKey("2026-12-17", "rp-meso-5", "Upper A", 4), getWorkoutSessionKey("2026-12-17", "rp-meso-6", "Upper A", 4));
@@ -22,6 +22,33 @@ const rows = [
 const resumable = getResumableSessions(rows, "2026-12-15");
 assert.deepEqual(resumable.map(x => x.id), ["recent-old-date", "older-recent"]);
 assert.equal(resumable[0].lastSetActivity, Date.parse("2026-12-16T04:30:00Z"), "late-evening local activity remains on the local workout date");
+
+const sessionCandidates = [
+  { id: "today-empty", status: "in_progress", date: "2026-12-17", created_at: "2026-12-17T13:00:00Z", sets: [] },
+  { id: "yesterday-active", status: "in_progress", date: "2026-12-16", created_at: "2026-12-16T13:00:00Z", sets: [{ created_at: "2026-12-17T15:00:00Z" }] }
+];
+assert.equal(
+  selectBestWorkoutSession(sessionCandidates, "2026-12-17").id,
+  "yesterday-active",
+  "a same-day empty placeholder must not hide a recently active workout"
+);
+const newerTodaySession = {
+  id: "today-active",
+  status: "in_progress",
+  date: "2026-12-17",
+  created_at: "2026-12-17T16:00:00Z",
+  sets: [{ created_at: "2026-12-17T17:00:00Z" }]
+};
+assert.equal(
+  selectBestWorkoutSession([...sessionCandidates, newerTodaySession], "2026-12-17").id,
+  "today-active",
+  "the most recently active workout should win when multiple unfinished sessions exist"
+);
+assert.equal(
+  selectBestWorkoutSession([sessionCandidates[0]], "2026-12-17").id,
+  "today-empty",
+  "a same-day empty session remains reusable when there is no active workout to resume"
+);
 
 const routineKeys = ["Upper A", "Lower A", "Upper B", "Lower B"];
 const activeRecovery = getStartupRecoverySelection(
