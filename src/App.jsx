@@ -512,6 +512,24 @@ const db = {
     return result;
   },
 
+  // Count completed workout days for one mesocycle/week using saved session records.
+  async getCompletedWorkoutDays(mesoShortName, weekNumber) {
+    const prefix = `${mesoShortName}-W${weekNumber}D`;
+    const { data, error } = await supabase
+      .from('sessions')
+      .select('notes')
+      .eq('status', 'completed')
+      .ilike('notes', `${prefix}%`)
+      .limit(100);
+    if (error) throw error;
+    const days = new Set();
+    (data || []).forEach(session => {
+      const day = String(session.notes || '').slice(prefix.length, prefix.length + 1);
+      if (/^[1-4]$/.test(day)) days.add(day);
+    });
+    return days.size;
+  },
+
   // Get recent sessions for history
   async getRecentSessions(limit = 200) {
     const { data, error } = await supabase
@@ -3029,16 +3047,9 @@ export default function App() {
   // Count distinct training days so duplicate completed records cannot inflate progress.
   useEffect(() => {
     let cancelled = false;
-    db.getRecentSessions(200).then(sessions => {
+    db.getCompletedWorkoutDays(activeMeso.shortName, week + 1).then(count => {
       if (cancelled) return;
-      const prefix = `${activeMeso.shortName}-W${week + 1}D`;
-      const completedDays = new Set();
-      (sessions || []).forEach(session => {
-        if (session.status !== "completed" || typeof session.notes !== "string" || !session.notes.startsWith(prefix)) return;
-        const day = session.notes.slice(prefix.length, prefix.length + 1);
-        if (/^[1-4]$/.test(day)) completedDays.add(day);
-      });
-      setCompletedWorkoutsThisWeek(completedDays.size);
+      setCompletedWorkoutsThisWeek(count);
     }).catch(error => {
       console.error("Weekly workout completion load failed:", error);
       if (!cancelled) setCompletedWorkoutsThisWeek(0);
@@ -3633,8 +3644,13 @@ export default function App() {
             <span style={{ fontSize: 14, fontWeight: 800, color: activeWeeks[week].deload ? C.org : C.pur }}>{activeWeeks[week].rir}</span>
             <span style={{ fontSize: 10, color: C.mut, marginLeft: 8 }}>{activeWeeks[week].note}</span>
           </div>
-          <div style={{ fontSize: 10, color: completedWorkoutsThisWeek >= 3 ? C.grn : C.mut, fontWeight: 700, whiteSpace: "nowrap" }}>
-            {Math.min(completedWorkoutsThisWeek, 3)} of 3 workouts
+          <div style={{ textAlign: "right", flexShrink: 0 }}>
+            <div style={{ fontSize: 10, color: doneExercises === totalExercises ? C.grn : C.mut, fontWeight: 600 }}>
+              {doneExercises}/{totalExercises}
+            </div>
+            <div style={{ fontSize: 9, color: completedWorkoutsThisWeek >= 3 ? C.grn : C.mut, fontWeight: 700, marginTop: 3, whiteSpace: "nowrap" }}>
+              {Math.min(completedWorkoutsThisWeek, 3)} of 3 workouts
+            </div>
           </div>
         </div>
 
