@@ -1,5 +1,16 @@
 // Pure helpers for workout session selection and save tracking.
 // Kept free of Supabase/React so the critical rules can be unit tested.
+function getNextHistorySetNumber(existingSets) {
+  return (existingSets || []).reduce(
+    (max, set) => Math.max(max, Number(set?.set_number) || 0),
+    0
+  ) + 1;
+}
+
+function getWorkoutSessionKey(date, mesoId, routineKey, weekNumber) {
+  return date + "-" + mesoId + "-" + routineKey.replace(/\s+/g, "") + "-W" + weekNumber;
+}
+
 function isSessionFinishing(finishingSessionId, sessionId) {
   return !!sessionId && finishingSessionId === sessionId;
 }
@@ -39,6 +50,33 @@ function getResumableSessions(candidates, date, days = 7) {
     );
 }
 
+function selectBestWorkoutSession(candidates, date) {
+  const rows = candidates || [];
+  const todaySessions = rows.filter(session =>
+    session && session.status === "in_progress" && session.date === date
+  );
+  const resumableSessions = getResumableSessions(rows, date);
+
+  // Keep both today's empty placeholder and any recently active older session.
+  // A same-day empty placeholder must not hide a real workout with saved sets.
+  const unique = new Map();
+  [...todaySessions, ...resumableSessions].forEach(session => {
+    if (session && session.id) unique.set(session.id, session);
+  });
+
+  const activityTime = session => (session.sets || []).reduce(
+    (latest, set) => Math.max(latest, set.created_at ? new Date(set.created_at).getTime() : 0),
+    0
+  );
+  return [...unique.values()].sort((a, b) => {
+    const activityDifference = activityTime(b) - activityTime(a);
+    if (activityDifference !== 0) return activityDifference;
+    const countDifference = (b.sets || []).length - (a.sets || []).length;
+    if (countDifference !== 0) return countDifference;
+    return new Date(b.created_at || 0) - new Date(a.created_at || 0);
+  })[0] || null;
+}
+
 function getStartupRecoverySelection(activeSessions, recentSessions, mesoShortName, date, routineKeys, weekCount) {
   const routineOrder = ["Upper A", "Lower A", "Upper B", "Lower B"];
   const active = getResumableSessions(
@@ -59,11 +97,21 @@ function getStartupRecoverySelection(activeSessions, recentSessions, mesoShortNa
     };
   }
 
-  const completed = (recentSessions || []).filter(session =>
-    session.status === "completed" && session.notes &&
-    routineOrder.some(routine => session.notes.includes(routine)) &&
-    session.notes.includes(mesoShortName)
-  );
+  const completed = (recentSessions || [])
+    .filter(session =>
+      session.status === "completed" && session.notes &&
+      routineOrder.some(routine => session.notes.includes(routine)) &&
+      session.notes.includes(mesoShortName)
+    )
+    .sort((a, b) => {
+      const lastActivity = session => (session.sets || []).reduce(
+        (latest, set) => Math.max(latest, set.created_at ? new Date(set.created_at).getTime() : 0),
+        0
+      );
+      return lastActivity(b) - lastActivity(a) ||
+        String(b.date || "").localeCompare(String(a.date || "")) ||
+        new Date(b.created_at || 0) - new Date(a.created_at || 0);
+    });
   const last = completed[0];
   if (!last) return { source: "none", routineIndex: null, weekIndex: null, sessionId: null };
 
@@ -128,9 +176,12 @@ async function finishSessionAfterSetSaves({ pendingSaves, failedSaveKeys, sessio
 }
 
 module.exports = {
+  getNextHistorySetNumber,
+  getWorkoutSessionKey,
   isSessionFinishing,
   getSetSaveKey,
   getResumableSessions,
+  selectBestWorkoutSession,
   getStartupRecoverySelection,
   hasFailedSetSavesForSession,
   settlePendingSetSaves,

@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { supabase } from "./supabaseClient";
 import AnalyticsDashboard from "./AnalyticsDashboard";
-const { isSessionFinishing, getSetSaveKey, getResumableSessions, getStartupRecoverySelection, finishSessionAfterSetSaves } = require("./workoutSessionIntegrity.cjs");
+const { getNextHistorySetNumber, getWorkoutSessionKey, isSessionFinishing, getSetSaveKey, getResumableSessions, selectBestWorkoutSession, getStartupRecoverySelection, finishSessionAfterSetSaves } = require("./workoutSessionIntegrity.js");
 
 // === SOUND SYSTEM ===
 // iOS issue: AudioContext gets suspended when screen locks or app backgrounds.
@@ -341,7 +341,8 @@ const db = {
     const mesoTag = routineKey.match(/^(Meso \d+)/)?.[1];
     let candidateQuery = supabase
       .from('sessions')
-      .select('*, sets(id)')
+      .select('*, sets(id, created_at)')
+      .eq('status', 'in_progress')
       .eq('week_number', weekNum)
       .ilike('notes', `%${routineSuffix}%`);
     if (mesoTag) candidateQuery = candidateQuery.ilike('notes', `${mesoTag}%`);
@@ -349,16 +350,12 @@ const db = {
     if (candidateError) throw candidateError;
 
     if (candidates && candidates.length > 0) {
-      // Prefer today's session; only reuse older session if today has none
-      const todaySessions = candidates.filter(c => c.date === date);
-      const pool = todaySessions.length > 0 ? todaySessions : candidates;
-      const sorted = [...pool].sort((a, b) => {
-        const aCount = a.sets?.length || 0;
-        const bCount = b.sets?.length || 0;
-        if (bCount !== aCount) return bCount - aCount;
-        return new Date(b.created_at) - new Date(a.created_at);
-      });
-      const best = sorted[0];
+      // Reuse an empty session created for today, or a recently active unfinished
+      // session. Never attach a new workout to a completed or stale session.
+      const best = selectBestWorkoutSession(candidates, date);
+      if (!best) {
+        // No valid unfinished session exists; create a fresh session below.
+      } else {
       // Upgrade legacy notes to new format
       if (!(best.notes || '').includes('Meso')) {
         const { error: upgradeError } = await supabase.from('sessions').update({ notes: routineKey }).eq('id', best.id);
@@ -367,6 +364,7 @@ const db = {
       // Strip the sets array we joined for the count
       delete best.sets;
       return best;
+      }
     }
 
     // Create new session
@@ -470,13 +468,17 @@ const db = {
     if (exerciseError) throw exerciseError;
     if (!ex) throw new Error(`Exercise not found while deleting set: ${exerciseName}`);
 
-    const { error } = await supabase
+    const { data: deletedSet, error } = await supabase
       .from('sets')
       .delete()
       .eq('session_id', sessionId)
       .eq('exercise_id', ex.id)
-      .eq('set_number', setNumber);
+      .eq('set_number', setNumber)
+      .select('id')
+      .maybeSingle();
     if (error) throw error;
+    if (!deletedSet) throw new Error('Set deletion returned no deleted row');
+    return deletedSet;
   },
 
   // Load all sets for a session
@@ -512,11 +514,12 @@ const db = {
 
   // Get recent sessions for history
   async getRecentSessions(limit = 200) {
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('sessions')
       .select('*, sets(*, exercises(name, muscles, muscle_group, cable_ratio))')
       .order('date', { ascending: false })
       .limit(limit);
+    if (error) throw error;
     return data || [];
   },
 
@@ -549,10 +552,17 @@ const db = {
 
   // Delete a session and all its sets
   async deleteSession(sessionId) {
-    // Sets cascade on delete due to FK constraint
-    await supabase.from('sets').delete().eq('session_id', sessionId);
-    const { error } = await supabase.from('sessions').delete().eq('id', sessionId);
-    if (error) console.error('Delete session error:', error);
+    // The sets.session_id foreign key cascades on session deletion. Use one
+    // database statement so the session and its sets are deleted atomically.
+    const { data: deletedSession, error } = await supabase
+      .from('sessions')
+      .delete()
+      .eq('id', sessionId)
+      .select('id')
+      .maybeSingle();
+    if (error) throw error;
+    if (!deletedSession) throw new Error('Session deletion returned no deleted row');
+    return true;
   },
 
   // Update an individual set by ID
@@ -563,14 +573,17 @@ const db = {
       .eq('id', setId)
       .select()
       .single();
-    if (error) console.error('Update set error:', error);
+    if (error) throw error;
+    if (!data) throw new Error('Set update returned no saved row');
     return data;
   },
 
   // Delete an individual set by ID
   async deleteSetById(setId) {
-    const { error } = await supabase.from('sets').delete().eq('id', setId);
-    if (error) console.error('Delete set error:', error);
+    const { data, error } = await supabase.from('sets').delete().eq('id', setId).select('id').maybeSingle();
+    if (error) throw error;
+    if (!data) throw new Error('Set deletion returned no deleted row');
+    return data;
   },
 
   // Update session details (duration, notes, etc.)
@@ -1684,6 +1697,18 @@ const ROUTINE_KEYS = Object.keys(MESO1_ROUTINES);
 const fmtRest = s => s >= 60 ? `${Math.floor(s/60)}:${(s%60).toString().padStart(2,'0')}` : `${s}s`;
 const fmtTimer = s => `${Math.floor(s/60)}:${(s%60).toString().padStart(2,'0')}`;
 
+function getProgrammedSetCount(ex, weekData, weekIndex) {
+  if (!ex) return 0;
+  if (weekData?.deload) return 2;
+  const addedSets = ex.addSets
+    ? Object.entries(ex.addSets).reduce(
+        (sum, [weekNumber, count]) => sum + (parseInt(weekNumber, 10) <= weekIndex + 1 ? count : 0),
+        0
+      )
+    : 0;
+  return ex.sets + addedSets;
+}
+
 // Local date in YYYY-MM-DD format (not UTC, so it doesn't shift at midnight UTC)
 const localDate = () => {
   const d = new Date();
@@ -1699,6 +1724,7 @@ const SetRow = React.memo(function SetRow({ setNum, isLastSet, targetReps, targe
   const [editWt, setEditWt] = useState(initWt);
   const [band, setBand] = useState(bands ? bands[0] : null);
   const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [showRirPicker, setShowRirPicker] = useState(false);
   const isDone = logged != null && !editing;
   const previousLoggedRef = useRef(logged != null);
@@ -1758,16 +1784,23 @@ const SetRow = React.memo(function SetRow({ setNum, isLastSet, targetReps, targe
     }
   }, [lastReps]);
 
-  const handleLog = () => {
+  const handleLog = async () => {
+    if (saving) return;
+    const reps = parseInt(editReps, 10);
     const weight = isBW ? 0 : parseFloat(editWt);
-    if (editReps && (isBW || editWt)) {
-      const data = { reps: parseInt(editReps), wt: weight, targetReps: parseInt(targetReps, 10) || null };
-      if (band) data.band = band;
-      // Preserve an already-recorded RIR when editing a completed final set.
-      if (logged?.rir != null) data.rir = logged.rir;
-      onLog(setNum, data);
+    if (!Number.isInteger(reps) || reps <= 0 || (!isBW && (!editWt || !Number.isFinite(weight) || weight < 0))) return;
+    const data = { reps, wt: weight, targetReps: parseInt(targetReps, 10) || null };
+    if (band) data.band = band;
+    // Preserve an already-recorded RIR when editing a completed final set.
+    if (logged?.rir != null) data.rir = logged.rir;
+    setSaving(true);
+    try {
+      const saved = await onLog(setNum, data);
+      if (!saved) return;
       setEditing(false);
       if (isLastSet && data.rir == null) setShowRirPicker(true);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -1776,34 +1809,48 @@ const SetRow = React.memo(function SetRow({ setNum, isLastSet, targetReps, targe
     startEdit();
   };
 
-  const handleDelete = (e) => {
+  const handleDelete = async (e) => {
     e.stopPropagation();
-    onDelete(setNum);
-    userEditedReps.current = false;
-    userEditedWt.current = false;
-    setEditReps(targetReps || "");
-    setEditWt(targetWt?.toString() || (isBW ? "0" : ""));
-    setEditing(false);
+    if (saving) return;
+    setSaving(true);
+    try {
+      const deleted = await onDelete(setNum);
+      if (deleted === false) return;
+      userEditedReps.current = false;
+      userEditedWt.current = false;
+      setEditReps(targetReps || "");
+      setEditWt(targetWt?.toString() || (isBW ? "0" : ""));
+      setEditing(false);
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const handleQuickLog = (e) => {
+  const handleQuickLog = async (e) => {
     e.stopPropagation();
-    if (isDone) return;
+    if (isDone || saving) return;
     const r = editReps || targetReps;
-    const w = isBW ? 0 : parseFloat(editWt || targetWt || 0);
-    if (r && (isBW || w)) {
-      const data = { reps: parseInt(r), wt: w, targetReps: parseInt(targetReps, 10) || null };
-      if (band) data.band = band;
-      onLog(setNum, data);
+    const weightInput = editWt || targetWt;
+    const w = isBW ? 0 : parseFloat(weightInput);
+    const reps = parseInt(r, 10);
+    if (!Number.isInteger(reps) || reps <= 0 || (!isBW && (!weightInput || !Number.isFinite(w) || w < 0))) return;
+    const data = { reps, wt: w, targetReps: parseInt(targetReps, 10) || null };
+    if (band) data.band = band;
+    setSaving(true);
+    try {
+      const saved = await onLog(setNum, data);
+      if (!saved) return;
       setEditing(false);
       if (isLastSet) setShowRirPicker(true);
+    } finally {
+      setSaving(false);
     }
   };
 
   return (
     <>
     <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: showRirPicker ? 2 : 4 }}>
-      <div onClick={handleQuickLog} style={{ width: 28, height: 28, borderRadius: "50%", background: isDone ? C.grn : C.c2, border: `1px solid ${isDone ? C.grn : C.bdr}`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, fontWeight: 700, color: isDone ? C.bg : C.mut, cursor: "pointer", flexShrink: 0 }}>
+      <div onClick={handleQuickLog} style={{ width: 28, height: 28, borderRadius: "50%", background: isDone ? C.grn : C.c2, border: `1px solid ${isDone ? C.grn : C.bdr}`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, fontWeight: 700, color: isDone ? C.bg : C.mut, cursor: saving ? "wait" : "pointer", opacity: saving ? 0.55 : 1, flexShrink: 0 }}>
         {isDone ? "✓" : setNum}
       </div>
       {isDone ? (
@@ -1846,7 +1893,7 @@ const SetRow = React.memo(function SetRow({ setNum, isLastSet, targetReps, targe
             </>
           )}
           {editReps && (isBW || editWt) && (
-            <button onClick={handleLog} style={{ padding: "4px 10px", borderRadius: 6, border: "none", background: C.grn, color: C.bg, fontSize: 11, fontWeight: 700, cursor: "pointer" }}>
+            <button onClick={handleLog} disabled={saving} style={{ padding: "4px 10px", borderRadius: 6, border: "none", background: C.grn, color: C.bg, fontSize: 11, fontWeight: 700, cursor: saving ? "wait" : "pointer", opacity: saving ? 0.6 : 1 }}>
               {editing ? "Save" : "Log"}
             </button>
           )}
@@ -1860,7 +1907,7 @@ const SetRow = React.memo(function SetRow({ setNum, isLastSet, targetReps, targe
       <div style={{ display: "flex", alignItems: "center", gap: 4, marginLeft: 34, marginBottom: 6 }}>
         <span style={{ fontSize: 9, color: C.mut, marginRight: 2 }}>RIR:</span>
         {[0, 1, 2, 3, "4+"].map(r => (
-          <button key={r} onClick={() => { if (onRir) onRir(setNum, typeof r === "string" ? 4 : r); setShowRirPicker(false); }}
+          <button key={r} onClick={async () => { if (onRir) { const saved = await onRir(setNum, typeof r === "string" ? 4 : r); if (!saved) return; } setShowRirPicker(false); }}
             style={{ width: 30, height: 24, borderRadius: 5, border: `1px solid ${C.pur}55`, background: C.pur + "22", color: C.pur, fontSize: 11, fontWeight: 700, cursor: "pointer" }}>
             {r}
           </button>
@@ -1894,6 +1941,8 @@ function RestTimer({ seconds, exName, setNum, totalSets, onDone, nextSetInfo, on
   const alertedRef = useRef(false);
   const autoAdvancedRef = useRef(false);
   const [showNextSet, setShowNextSet] = useState(false);
+  const [savingNextSet, setSavingNextSet] = useState(false);
+  const [nextSetError, setNextSetError] = useState("");
   const [logReps, setLogReps] = useState("");
   const [logWt, setLogWt] = useState("");
   const touchStartY = useRef(null);
@@ -1965,6 +2014,24 @@ function RestTimer({ seconds, exName, setNum, totalSets, onDone, nextSetInfo, on
   // NEXT SET CARD — shown after rest timer completes
   if (showNextSet && nextSetInfo) {
     const nsi = nextSetInfo;
+    const submitNextSet = async (data) => {
+      if (savingNextSet) return;
+      setSavingNextSet(true);
+      setNextSetError("");
+      try {
+        const saved = await onLogFromTimer(nsi.exName, nsi.nextSetNum, data, nsi);
+        if (!saved) {
+          setNextSetError("This set was not saved. Check your connection and try again.");
+          return;
+        }
+        setShowNextSet(false);
+      } catch (error) {
+        console.error("Next-set save failed:", error);
+        setNextSetError("This set was not saved. Check your connection and try again.");
+      } finally {
+        setSavingNextSet(false);
+      }
+    };
     return (
       <div
         onTouchStart={e => { touchStartY.current = e.touches[0].clientY; }}
@@ -1984,6 +2051,7 @@ function RestTimer({ seconds, exName, setNum, totalSets, onDone, nextSetInfo, on
         <div style={{ fontSize: 14, color: C.pur, marginBottom: 20, fontWeight: 600 }}>
           Set {nsi.nextSetNum} of {nsi.totalSets}
         </div>
+        {nextSetError && <div role="alert" style={{ color: C.red, fontSize: 11, marginBottom: 12, textAlign: "center" }}>{nextSetError}</div>}
 
         <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 24 }}>
           <div>
@@ -2013,30 +2081,30 @@ function RestTimer({ seconds, exName, setNum, totalSets, onDone, nextSetInfo, on
               {[0, 1, 2, 3, "4+"].map(r => {
                 const rirVal = typeof r === "string" ? 4 : r;
                 return (
-                  <button key={r} onClick={() => {
-                      const reps = parseInt(logReps); const w = nsi.isBW ? 0 : parseFloat(logWt);
-                      if (reps && (nsi.isBW || w >= 0)) { onDone(); onLogFromTimer(nsi.exName, nsi.nextSetNum, { reps, wt: w, rir: rirVal, targetReps: parseInt(nsi.targetReps, 10) || null }, nsi); }
+                  <button key={r} disabled={savingNextSet} onClick={() => {
+                      const reps = parseInt(logReps, 10); const w = nsi.isBW ? 0 : parseFloat(logWt);
+                      if (Number.isInteger(reps) && reps > 0 && (nsi.isBW || (Number.isFinite(w) && w >= 0))) submitNextSet({ reps, wt: w, rir: rirVal, targetReps: parseInt(nsi.targetReps, 10) || null });
                     }}
-                    style={{ flex: 1, padding: "18px 0", borderRadius: 14, border: `1px solid ${C.pur}55`, background: C.pur + "22", color: C.pur, fontSize: 20, fontWeight: 800, cursor: "pointer" }}>
+                    style={{ flex: 1, padding: "18px 0", borderRadius: 14, border: `1px solid ${C.pur}55`, background: C.pur + "22", color: C.pur, fontSize: 20, fontWeight: 800, cursor: savingNextSet ? "wait" : "pointer", opacity: savingNextSet ? 0.55 : 1 }}>
                     {r}
                   </button>
                 );
               })}
             </div>
-            <button onClick={() => {
-                const r = parseInt(logReps); const w = nsi.isBW ? 0 : parseFloat(logWt);
-                if (r && (nsi.isBW || w >= 0)) { onDone(); onLogFromTimer(nsi.exName, nsi.nextSetNum, { reps: r, wt: w, targetReps: parseInt(nsi.targetReps, 10) || null }, nsi); }
+            <button disabled={savingNextSet} onClick={() => {
+                const r = parseInt(logReps, 10); const w = nsi.isBW ? 0 : parseFloat(logWt);
+                if (Number.isInteger(r) && r > 0 && (nsi.isBW || (Number.isFinite(w) && w >= 0))) submitNextSet({ reps: r, wt: w, targetReps: parseInt(nsi.targetReps, 10) || null });
               }}
-              style={{ padding: "10px 32px", borderRadius: 10, border: `1px solid ${C.grn}44`, background: C.grn + "11", color: C.grn, fontSize: 12, fontWeight: 700, cursor: "pointer", marginBottom: 8 }}>
+              style={{ padding: "10px 32px", borderRadius: 10, border: `1px solid ${C.grn}44`, background: C.grn + "11", color: C.grn, fontSize: 12, fontWeight: 700, cursor: savingNextSet ? "wait" : "pointer", opacity: savingNextSet ? 0.55 : 1, marginBottom: 8 }}>
               Log without RIR ✓
             </button>
           </>
         ) : (
-          <button onClick={() => {
-              const r = parseInt(logReps); const w = nsi.isBW ? 0 : parseFloat(logWt);
-              if (r && (nsi.isBW || w >= 0)) { onDone(); onLogFromTimer(nsi.exName, nsi.nextSetNum, { reps: r, wt: w, targetReps: parseInt(nsi.targetReps, 10) || null }, nsi); }
+          <button disabled={savingNextSet} onClick={() => {
+              const r = parseInt(logReps, 10); const w = nsi.isBW ? 0 : parseFloat(logWt);
+              if (Number.isInteger(r) && r > 0 && (nsi.isBW || (Number.isFinite(w) && w >= 0))) submitNextSet({ reps: r, wt: w, targetReps: parseInt(nsi.targetReps, 10) || null });
             }}
-            style={{ padding: "16px 60px", borderRadius: 14, border: "none", background: C.grn, color: C.bg, fontSize: 16, fontWeight: 800, cursor: "pointer", marginBottom: 12 }}>
+            style={{ padding: "16px 60px", borderRadius: 14, border: "none", background: C.grn, color: C.bg, fontSize: 16, fontWeight: 800, cursor: savingNextSet ? "wait" : "pointer", opacity: savingNextSet ? 0.55 : 1, marginBottom: 12 }}>
             Log Set {nsi.nextSetNum} ✓
           </button>
         )}
@@ -2179,10 +2247,8 @@ function ExerciseCard({ ex, week, weeksConfig, sessionKey, allSets, setAllSets, 
   const logged = allSets[exKey] || {};
   const numDone = Object.keys(logged).length;
   const wkData = (weeksConfig || WEEKS)[week];
-  const addedSets = (!wkData.deload && ex.addSets)
-    ? Object.entries(ex.addSets).reduce((a, [w, n]) => a + (parseInt(w) <= week + 1 ? n : 0), 0)
-    : 0;
-  const totalSets = wkData.deload ? 2 : ex.sets + addedSets;
+  const totalSets = getProgrammedSetCount(ex, wkData, week);
+  const addedSets = wkData.deload ? 0 : totalSets - ex.sets;
   const allDone = skipped || numDone >= totalSets;
   const calibrationActive = !!ex.calibration && !wkData.deload
     && (!ex.calibrationWeeks || ex.calibrationWeeks.includes(week + 1));
@@ -2307,28 +2373,24 @@ function ExerciseCard({ ex, week, weeksConfig, sessionKey, allSets, setAllSets, 
 
   const targetWt = smartTarget || baseTarget;
 
-  const logSet = (setNum, data) => {
-    setAllSets(prev => {
-      const prevEx = prev[exKey] || {};
-      const updatedEx = { ...prevEx, [setNum]: data };
-      // Cascade weight change to remaining UNLOGGED sets
-      for (let s = setNum + 1; s <= totalSets; s++) {
-        if (!prevEx[s]) {
-          // Not logged yet — it'll pick up the new weight from the input default
-          // Nothing to do in state, but we signal via a ref below
-        }
+  const logSet = async (setNum, data) => {
+    // Keep the set visibly unlogged and do not start its timer until Supabase confirms.
+    try {
+      const saved = await onSync(ex.name, setNum, data.reps, data.wt, data.band, data.rir ?? null, ex.muscles);
+      if (!saved) return false;
+      setAllSets(prev => {
+        const prevEx = prev[exKey] || {};
+        return { ...prev, [exKey]: { ...prevEx, [setNum]: data } };
+      });
+      const isLastSet = setNum >= totalSets;
+      if (!(isLastExercise && isLastSet)) {
+        onStartRest(wkData.deload ? Math.min(ex.rest, 75) : ex.rest, ex.name, setNum, totalSets);
       }
-      return { ...prev, [exKey]: updatedEx };
-    });
-    // Start the visible rest timer immediately after the local set is recorded.
-    // Do this before the asynchronous database sync so a slow or failed save cannot
-    // prevent the user from seeing their rest countdown.
-    const isLastSet = setNum >= totalSets;
-    if (!(isLastExercise && isLastSet)) {
-      onStartRest(wkData.deload ? Math.min(ex.rest, 75) : ex.rest, ex.name, setNum, totalSets);
+      return true;
+    } catch (error) {
+      console.error("Set logging failed:", error);
+      return false;
     }
-    // Database persistence is independent of the local rest-timer interaction.
-    onSync(ex.name, setNum, data.reps, data.wt, data.band, data.rir ?? null, ex.muscles);
   };
 
   const deleteSet = async (setNum) => {
@@ -2337,26 +2399,28 @@ function ExerciseCard({ ex, week, weeksConfig, sessionKey, allSets, setAllSets, 
     // stuck with a hidden failed deletion that blocks session completion.
     if (onDeleteFromDb) {
       const deleted = await onDeleteFromDb(ex.name, setNum);
-      if (deleted === null) return;
+      if (deleted === null) return false;
     }
     setAllSets(prev => {
       const prevEx = { ...(prev[exKey] || {}) };
       delete prevEx[setNum];
       return { ...prev, [exKey]: prevEx };
     });
+    return true;
   };
 
-  const handleRir = (setNum, rir) => {
+  const handleRir = async (setNum, rir) => {
     const currentSet = logged[setNum];
+    if (!currentSet) return false;
+    const saved = await onSync(ex.name, setNum, currentSet.reps, currentSet.wt, currentSet.band, rir, ex.muscles);
+    if (!saved) return false;
     setAllSets(prev => {
       const prevEx = prev[exKey] || {};
       const prevSet = prevEx[setNum];
       if (!prevSet) return prev;
       return { ...prev, [exKey]: { ...prevEx, [setNum]: { ...prevSet, rir } } };
     });
-    if (currentSet) {
-      onSync(ex.name, setNum, currentSet.reps, currentSet.wt, currentSet.band, rir, ex.muscles);
-    }
+    return true;
   };
 
   return (
@@ -2443,7 +2507,7 @@ function ExerciseCard({ ex, week, weeksConfig, sessionKey, allSets, setAllSets, 
 // ============================================================
 // HISTORY VIEW
 // ============================================================
-function HistoryView() {
+function HistoryView({ active = false }) {
   const [sessions, setSessions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [expandedId, setExpandedId] = useState(null);
@@ -2456,17 +2520,27 @@ function HistoryView() {
   const [addSetFields, setAddSetFields] = useState({ reps: '', weight: '' });
   const [addingExercise, setAddingExercise] = useState(null); // { sessionId, exName, muscles }
   const [addExFields, setAddExFields] = useState({ reps: '', weight: '' });
+  const [historyError, setHistoryError] = useState("");
 
   useEffect(() => {
-    db.getRecentSessions(200).then(data => {
-      // Filter to only sessions that have sets logged
-      setSessions(data.filter(s => s.sets && s.sets.length > 0));
-      setLoading(false);
-    });
-  }, []);
+    if (!active) return;
+    let cancelled = false;
+    setLoading(true);
+    setHistoryError("");
+    db.getRecentSessions(200)
+      .then(data => {
+        if (!cancelled) setSessions(data.filter(s => s.sets && s.sets.length > 0));
+      })
+      .catch(error => {
+        console.error("Workout history load failed:", error);
+        if (!cancelled) setHistoryError(`Could not load workout history: ${error?.message || String(error)}`);
+      })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [active]);
 
   if (loading) return <div style={{ padding: 40, textAlign: "center", color: C.mut, fontSize: 12 }}>Loading history...</div>;
-  if (sessions.length === 0) return <div style={{ padding: 40, textAlign: "center", color: C.mut, fontSize: 12 }}>No past workouts yet.</div>;
+  if (sessions.length === 0 && !historyError) return <div style={{ padding: 40, textAlign: "center", color: C.mut, fontSize: 12 }}>No past workouts yet.</div>;
 
   // Group sets by exercise for a session
   const groupSets = (sets) => {
@@ -2543,6 +2617,7 @@ function HistoryView() {
 
   return (
     <div>
+      {historyError && <div role="alert" style={{ padding: "8px 10px", marginBottom: 8, borderRadius: 7, background: C.red + "12", border: `1px solid ${C.red}44`, color: C.red, fontSize: 11 }}>{historyError}</div>}
       {sessions.map(session => {
         const isExpanded = expandedId === session.id;
         const exercises = groupSets(session.sets);
@@ -2600,12 +2675,24 @@ function HistoryView() {
                                 onFocus={e => e.target.select()}
                                 style={{ width: 44, padding: "3px", borderRadius: 4, border: `1px solid ${C.bdr}`, background: C.c2, color: C.txt, fontSize: 11, textAlign: "center" }} />
                               <button onClick={async () => {
-                                  const updates = { reps: parseInt(editSetFields.reps), weight: parseFloat(editSetFields.weight) };
-                                  await db.updateSetById(s.id, updates);
-                                  setSessions(prev => prev.map(sess => sess.id === session.id
-                                    ? { ...sess, sets: sess.sets.map(x => x.id === s.id ? {...x, ...updates} : x) }
-                                    : sess));
-                                  setEditingSetId(null);
+                                  const reps = parseInt(editSetFields.reps, 10);
+                                  const weight = parseFloat(editSetFields.weight);
+                                  if (!Number.isInteger(reps) || reps <= 0 || !Number.isFinite(weight) || weight < 0) {
+                                    setHistoryError("Enter valid reps and a non-negative weight before saving.");
+                                    return;
+                                  }
+                                  const updates = { reps, weight };
+                                  try {
+                                    await db.updateSetById(s.id, updates);
+                                    setSessions(prev => prev.map(sess => sess.id === session.id
+                                      ? { ...sess, sets: sess.sets.map(x => x.id === s.id ? {...x, ...updates} : x) }
+                                      : sess));
+                                    setEditingSetId(null);
+                                    setHistoryError("");
+                                  } catch (error) {
+                                    console.error("Historical set update failed:", error);
+                                    setHistoryError(`Set edit was not saved: ${error?.message || String(error)}`);
+                                  }
                                 }}
                                 style={{ padding: "2px 8px", borderRadius: 4, border: "none", background: C.grn, color: C.bg, fontSize: 9, fontWeight: 700, cursor: "pointer" }}>
                                 ✓
@@ -2633,10 +2720,16 @@ function HistoryView() {
                                 Edit
                               </button>
                               <button onClick={async () => {
-                                  await db.deleteSetById(s.id);
-                                  setSessions(prev => prev.map(sess => sess.id === session.id
-                                    ? { ...sess, sets: sess.sets.filter(x => x.id !== s.id) }
-                                    : sess));
+                                  try {
+                                    await db.deleteSetById(s.id);
+                                    setSessions(prev => prev.map(sess => sess.id === session.id
+                                      ? { ...sess, sets: sess.sets.filter(x => x.id !== s.id) }
+                                      : sess));
+                                    setHistoryError("");
+                                  } catch (error) {
+                                    console.error("Historical set deletion failed:", error);
+                                    setHistoryError(`Set deletion failed: ${error?.message || String(error)}`);
+                                  }
                                 }}
                                 style={{ padding: "2px 6px", borderRadius: 4, border: `1px solid ${C.red}33`, background: C.red + "11", color: C.red, fontSize: 9, cursor: "pointer" }}>
                                 ✕
@@ -2661,11 +2754,18 @@ function HistoryView() {
                             const reps = parseInt(addSetFields.reps);
                             const weight = parseFloat(addSetFields.weight) || 0;
                             if (!reps) return;
-                            await db.logSet(session.id, ex.name, addingSet.nextNum, reps, weight, null, null, ex.muscles);
-                            const { data: fresh } = await supabase.from('sets').select('*, exercises(name, muscles, muscle_group, cable_ratio)').eq('session_id', session.id).order('set_number', { ascending: true });
-                            setSessions(prev => prev.map(sess => sess.id === session.id ? { ...sess, sets: fresh || sess.sets } : sess));
-                            setAddingSet(null);
-                            setAddSetFields({ reps: '', weight: '' });
+                            try {
+                              await db.logSet(session.id, ex.name, addingSet.nextNum, reps, weight, null, null, ex.muscles);
+                              const { data: fresh, error: refreshError } = await supabase.from('sets').select('*, exercises(name, muscles, muscle_group, cable_ratio)').eq('session_id', session.id).order('set_number', { ascending: true });
+                              if (refreshError) throw refreshError;
+                              setSessions(prev => prev.map(sess => sess.id === session.id ? { ...sess, sets: fresh || sess.sets } : sess));
+                              setAddingSet(null);
+                              setAddSetFields({ reps: '', weight: '' });
+                              setHistoryError("");
+                            } catch (error) {
+                              console.error("Historical set addition failed:", error);
+                              setHistoryError(`Set was not fully added: ${error?.message || String(error)}. Refresh history before retrying to avoid duplicates.`);
+                            }
                           }}
                           style={{ padding: "2px 8px", borderRadius: 4, border: "none", background: C.grn, color: C.bg, fontSize: 9, fontWeight: 700, cursor: "pointer" }}>
                           ✓
@@ -2676,7 +2776,7 @@ function HistoryView() {
                         </button>
                       </div>
                     ) : (
-                      <button onClick={() => { setAddingSet({ sessionId: session.id, exName: ex.name, muscles: ex.muscles, nextNum: ex.sets.length + 1 }); setAddSetFields({ reps: '', weight: '' }); }}
+                      <button onClick={() => { setAddingSet({ sessionId: session.id, exName: ex.name, muscles: ex.muscles, nextNum: getNextHistorySetNumber(ex.sets) }); setAddSetFields({ reps: '', weight: '' }); }}
                         style={{ marginTop: 4, marginLeft: 8, padding: "2px 10px", borderRadius: 4, border: `1px solid ${C.bdr}`, background: "transparent", color: C.mut, fontSize: 9, cursor: "pointer" }}>
                         + set
                       </button>
@@ -2714,10 +2814,17 @@ function HistoryView() {
                             if (!reps) return;
                             const existingSetsForEx = (session.sets || []).filter(s => s.exercises?.name === addingExercise.exName);
                             const nextSetNum = existingSetsForEx.length > 0 ? Math.max(...existingSetsForEx.map(s => s.set_number)) + 1 : 1;
-                            await db.logSet(session.id, addingExercise.exName, nextSetNum, reps, weight, null, null, addingExercise.muscles);
-                            const { data: fresh } = await supabase.from('sets').select('*, exercises(name, muscles, muscle_group, cable_ratio)').eq('session_id', session.id).order('set_number', { ascending: true });
-                            setSessions(prev => prev.map(s => s.id === session.id ? { ...s, sets: fresh || s.sets } : s));
-                            setAddingExercise(null); setAddExFields({ reps: '', weight: '' });
+                            try {
+                              await db.logSet(session.id, addingExercise.exName, nextSetNum, reps, weight, null, null, addingExercise.muscles);
+                              const { data: fresh, error: refreshError } = await supabase.from('sets').select('*, exercises(name, muscles, muscle_group, cable_ratio)').eq('session_id', session.id).order('set_number', { ascending: true });
+                              if (refreshError) throw refreshError;
+                              setSessions(prev => prev.map(s => s.id === session.id ? { ...s, sets: fresh || s.sets } : s));
+                              setAddingExercise(null); setAddExFields({ reps: '', weight: '' });
+                              setHistoryError("");
+                            } catch (error) {
+                              console.error("Historical exercise addition failed:", error);
+                              setHistoryError(`Exercise set was not fully added: ${error?.message || String(error)}. Refresh history before retrying to avoid duplicates.`);
+                            }
                           }}
                           style={{ padding: "4px 12px", borderRadius: 5, border: "none", background: C.grn, color: C.bg, fontSize: 11, fontWeight: 700, cursor: "pointer" }}>
                           ✓ Add
@@ -2790,9 +2897,15 @@ function HistoryView() {
                           if (editFields.week) updates.week_number = parseInt(editFields.week);
                           if (editFields.rir) updates.rir = editFields.rir;
                           if (editFields.status) updates.status = editFields.status;
-                          await db.updateSession(session.id, updates);
-                          setSessions(prev => prev.map(s => s.id === session.id ? { ...s, ...updates } : s));
-                          setEditingId(null);
+                          try {
+                            await db.updateSession(session.id, updates);
+                            setSessions(prev => prev.map(s => s.id === session.id ? { ...s, ...updates } : s));
+                            setEditingId(null);
+                            setHistoryError("");
+                          } catch (error) {
+                            console.error("Historical session update failed:", error);
+                            setHistoryError(`Session changes were not saved: ${error?.message || String(error)}`);
+                          }
                         }}
                         style={{ padding: "5px 14px", borderRadius: 6, border: "none", background: C.grn, color: C.bg, fontSize: 10, fontWeight: 700, cursor: "pointer" }}>
                         Save
@@ -2822,10 +2935,16 @@ function HistoryView() {
                       <>
                         <span style={{ fontSize: 10, color: C.red, alignSelf: "center" }}>Delete?</span>
                         <button onClick={async () => {
-                            await db.deleteSession(session.id);
-                            setSessions(prev => prev.filter(s => s.id !== session.id));
-                            setConfirmDeleteId(null);
-                            setExpandedId(null);
+                            try {
+                              await db.deleteSession(session.id);
+                              setSessions(prev => prev.filter(s => s.id !== session.id));
+                              setConfirmDeleteId(null);
+                              setExpandedId(null);
+                              setHistoryError("");
+                            } catch (error) {
+                              console.error("Historical session deletion failed:", error);
+                              setHistoryError(`Session deletion failed: ${error?.message || String(error)}`);
+                            }
                           }}
                           style={{ padding: "5px 12px", borderRadius: 6, border: "none", background: C.red, color: "#fff", fontSize: 10, fontWeight: 700, cursor: "pointer" }}>
                           Yes
@@ -2874,6 +2993,7 @@ export default function App() {
   const [timer, setTimer] = useState(null);
   const [timerKey, setTimerKey] = useState(0);
   const [loaded, setLoaded] = useState(false);
+  const [startupSelectionReady, setStartupSelectionReady] = useState(false);
   const [currentSession, setCurrentSession] = useState(null);
   const [syncStatus, setSyncStatus] = useState("");
   const [dbConnected, setDbConnected] = useState(false);
@@ -2882,6 +3002,7 @@ export default function App() {
   const pendingSetSavesRef = useRef(new Set());
   const failedSetSavesRef = useRef(new Map());
   const finishingSessionIdRef = useRef(null);
+  const skipSaveInFlightRef = useRef(false);
   const [sessionStarted, setSessionStarted] = useState(false);
   const [showFinishReview, setShowFinishReview] = useState(false);
   const [sessionEffort, setSessionEffort] = useState("");
@@ -2901,61 +3022,74 @@ export default function App() {
   const r = activeRoutines[activeRoutineKeys[routine]];
   const rKey = activeRoutineKeys[routine];
   const today = localDate();
-  const sessionKey = today + "-" + rKey.replace(/\s+/g, "") + "-W" + (week + 1);
+  const sessionKey = getWorkoutSessionKey(today, activeMeso.id, rKey, week + 1);
   // Skip state is stored on the session so it is available to analytics and survives devices.
   const [skippedExercises, setSkippedExercises] = useState({});
-  const toggleExerciseSkip = useCallback((key, exerciseName) => {
+  const toggleExerciseSkip = useCallback(async (key) => {
+    if (!currentSession || isSessionFinishing(finishingSessionIdRef.current, currentSession.id)) {
+      setSyncStatus("Skip change not saved — no editable workout session is available.");
+      return false;
+    }
+    if (skipSaveInFlightRef.current) return false;
+    skipSaveInFlightRef.current = true;
     const next = { ...skippedExercises };
     if (next[key]) delete next[key];
     else next[key] = true;
-    setSkippedExercises(next);
-    try { localStorage.setItem("training-hub-skipped-exercises", JSON.stringify(next)); } catch (e) {}
-    if (currentSession) {
-      const skippedNames = Object.keys(next)
-        .filter(k => k.startsWith(sessionKey + "|") && next[k])
-        .map(k => k.slice((sessionKey + "|").length));
-      db.updateSession(currentSession.id, { skipped_exercises: skippedNames })
-        .then(updated => {
-          if (updated) setCurrentSession(prev => prev?.id === updated.id ? { ...prev, ...updated } : prev);
-        })
-        .catch(error => console.error("Skip save error:", error));
+    const skippedNames = Object.keys(next)
+      .filter(k => k.startsWith(sessionKey + "|") && next[k])
+      .map(k => k.slice((sessionKey + "|").length));
+    try {
+      const updated = await db.updateSession(currentSession.id, { skipped_exercises: skippedNames });
+      setSkippedExercises(next);
+      try { localStorage.setItem("training-hub-skipped-exercises", JSON.stringify(next)); } catch (e) {}
+      setCurrentSession(prev => prev?.id === updated.id ? { ...prev, ...updated } : prev);
+      setSyncStatus("skip saved ✓");
+      return true;
+    } catch (error) {
+      console.error("Skip save error:", error);
+      setSyncStatus("Skip change not saved — retry the skip action.");
+      return false;
+    } finally {
+      skipSaveInFlightRef.current = false;
     }
   }, [skippedExercises, currentSession, sessionKey]);
 
 
-  // Auto-detect next routine based on last completed session (current meso only)
+  // Resolve workout recovery before creating/loading a session. Without this gate,
+  // the initial default routine/week can create an orphan session before history
+  // selection finishes and changes the workout shown to the user.
   useEffect(() => {
-    db.getRecentSessions(20).then(sessions => {
-      const routineOrder = ["Upper A", "Lower A", "Upper B", "Lower B"];
-      // Filter to current meso's completed sessions
-      const completed = sessions.filter(s =>
-        s.status === "completed" && s.notes && routineOrder.some(r => s.notes.includes(r))
-        && s.notes.includes(activeMeso.shortName)
-      );
-      if (completed.length === 0) return;
-      const last = completed[0];
-      const lastMatch = last.notes.match(/(Upper [AB]|Lower [AB])/);
-      if (!lastMatch) return;
-      const lastIdx = routineOrder.indexOf(lastMatch[1]);
-      if (lastIdx === -1) return;
-      const nextIdx = (lastIdx + 1) % routineOrder.length;
-      const nextKey = routineOrder[nextIdx];
-      const appIdx = activeRoutineKeys.indexOf(nextKey);
-      if (appIdx !== -1 && appIdx !== routine) setRoutine(appIdx);
-
-      // Extract week from last session notes (e.g. "Meso 1-W2D4-Lower B" → week 2)
-      const weekMatch = last.notes.match(/W(\d+)D/);
-      if (weekMatch) {
-        const lastWeek = parseInt(weekMatch[1]);
-        // If D4 was last (wrapping to D1), advance to next week
-        const targetWeek = nextIdx === 0 ? lastWeek + 1 : lastWeek;
-        const weekIdx = targetWeek - 1; // 0-indexed
-        if (weekIdx >= 0 && weekIdx < activeWeeks.length && weekIdx !== week) {
-          setWeek(weekIdx);
+    let cancelled = false;
+    (async () => {
+      try {
+        const [activeSessions, recentSessions] = await Promise.all([
+          db.getInProgressSessions(activeMeso.shortName),
+          db.getRecentSessions(20)
+        ]);
+        const selection = getStartupRecoverySelection(
+          activeSessions,
+          recentSessions,
+          activeMeso.shortName,
+          today,
+          activeRoutineKeys,
+          activeWeeks.length
+        );
+        if (cancelled) return;
+        if (selection.routineIndex != null) setRoutine(selection.routineIndex);
+        if (selection.weekIndex != null) setWeek(selection.weekIndex);
+        setStartupSelectionReady(true);
+      } catch (error) {
+        console.error("Workout startup recovery failed:", error);
+        if (!cancelled) {
+          // Do not create a new session using an unverified default routine/week.
+          setSyncStatus("Unable to verify workout history. Reload or check your connection; no new workout session was created.");
+          setLoaded(true);
         }
       }
-    }).catch(() => {});
+    })();
+    return () => { cancelled = true; };
   }, []);
+
 
 
   // One-time: rename exercise with degree symbol so DB matches app
@@ -3055,8 +3189,9 @@ export default function App() {
     })().catch(console.error);
   }, []);
 
-  // Load session from Supabase on mount or when routine/week changes
+  // Load session only after startup recovery has selected the correct routine/week.
   useEffect(() => {
+    if (!startupSelectionReady) return;
     let cancelled = false;
     // Invalidate the previous session immediately. Never let set logging target
     // the prior routine/week while the next session is being fetched.
@@ -3075,35 +3210,39 @@ export default function App() {
         const session = await db.getOrCreateSession(today, weekTag, week + 1, activeWeeks[week].rir);
         if (cancelled) return;
 
-        if (session) {
-          setCurrentSession(session);
-          setSessionEffort(session.effort_rating || "");
-          setSessionFeedbackNotes(session.feedback_notes || "");
-          const persistedSkipped = Array.isArray(session.skipped_exercises) ? session.skipped_exercises : [];
-          const legacySkipped = (() => {
-            try { return JSON.parse(localStorage.getItem("training-hub-skipped-exercises") || "{}"); }
-            catch (e) { return {}; }
-          })();
-          const restoredSkipped = { ...legacySkipped };
-          Object.keys(restoredSkipped).forEach(key => {
-            if (key.startsWith(sessionKey + "|")) delete restoredSkipped[key];
-          });
-          persistedSkipped.forEach(name => { restoredSkipped[sessionKey + "|" + name] = true; });
-          setSkippedExercises(restoredSkipped);
-          setDbConnected(true);
-          const sessionSets = await db.loadSession(session.id);
-          if (cancelled) return;
-
-          // Convert to allSets format
-          const rebuilt = {};
-          Object.entries(sessionSets).forEach(([exName, sets]) => {
-            rebuilt[`${sessionKey}|${exName}`] = sets;
-          });
-          setAllSets(rebuilt);
-          const count = Object.values(sessionSets).reduce((s, ex) => s + Object.keys(ex).length, 0);
-          setSyncStatus(count > 0 ? `restored ${count} sets` : "ready");
+        if (!session) {
+          setCurrentSession(null);
+          setDbConnected(false);
+          setSyncStatus("No active session could be loaded. Workout logging is disabled to protect your data.");
         } else {
-          setSyncStatus("offline mode");
+        // Restore every persisted set before publishing the session to the workout UI.
+        const sessionSets = await db.loadSession(session.id);
+        if (cancelled) return;
+        const rebuilt = {};
+        Object.entries(sessionSets).forEach(([exName, sets]) => {
+          rebuilt[`${sessionKey}|${exName}`] = sets;
+        });
+        const count = Object.values(sessionSets).reduce((sum, ex) => sum + Object.keys(ex).length, 0);
+
+        const persistedSkipped = Array.isArray(session.skipped_exercises) ? session.skipped_exercises : [];
+        const legacySkipped = (() => {
+          try { return JSON.parse(localStorage.getItem("training-hub-skipped-exercises") || "{}"); }
+          catch (e) { return {}; }
+        })();
+        const restoredSkipped = { ...legacySkipped };
+        Object.keys(restoredSkipped).forEach(key => {
+          if (key.startsWith(sessionKey + "|")) delete restoredSkipped[key];
+        });
+        persistedSkipped.forEach(name => { restoredSkipped[`${sessionKey}|${name}`] = true; });
+
+        if (cancelled) return;
+        setSessionEffort(session.effort_rating || "");
+        setSessionFeedbackNotes(session.feedback_notes || "");
+        setSkippedExercises(restoredSkipped);
+        setAllSets(rebuilt);
+        setCurrentSession(session);
+        setDbConnected(true);
+        setSyncStatus(count > 0 ? `restored ${count} sets` : "ready");
         }
       } catch (e) {
         console.error('Load error:', e);
@@ -3116,7 +3255,7 @@ export default function App() {
     };
     loadSession();
     return () => { cancelled = true; };
-  }, [today, rKey, week, sessionKey]);
+  }, [startupSelectionReady, today, rKey, week, sessionKey]);
 
   // Sync a set to Supabase
   const syncToDb = useCallback((exercise, setNum, reps, weight, band, rir, muscles) => {
@@ -3178,7 +3317,8 @@ export default function App() {
   const doneExercises = r.sections.reduce((s, sec) => {
     return s + sec.exercises.filter(ex => {
       const key = `${sessionKey}|${ex.name}`;
-      return !!skippedExercises[key] || Object.keys(allSets[key] || {}).length >= ex.sets;
+      return !!skippedExercises[key] ||
+        Object.keys(allSets[key] || {}).length >= getProgrammedSetCount(ex, activeWeeks[week], week);
     }).length;
   }, 0);
 
@@ -3223,11 +3363,7 @@ export default function App() {
     const logged = allSets[exKey] || {};
     const nextSetNum = timer.setNum + 1;
 
-    const deloadSets = 2;
-    const addedSets = (!wkData.deload && currentEx.addSets)
-      ? Object.entries(currentEx.addSets).reduce((sum, [w, n]) => sum + (parseInt(w, 10) <= week + 1 ? n : 0), 0)
-      : 0;
-    const currentTotalSets = wkData.deload ? deloadSets : currentEx.sets + addedSets;
+    const currentTotalSets = getProgrammedSetCount(currentEx, wkData, week);
 
     const getSmartRecommendation = (ex, minStep, baseTarget) => {
       const perfKey = 'training-hub-perf-' + activeMeso.shortName.replace(/\s+/g, '-');
@@ -3275,21 +3411,19 @@ export default function App() {
     const recommendation = getSmartRecommendation(nextEx, minStep, baseTarget);
     const targetWt = recommendation.weight;
     const targetReps = String(recommendation.targetReps != null ? recommendation.targetReps : (activeMeso.shortName === "Meso 5" ? getMeso5TargetReps(nextEx) : (activeMeso.shortName === "Meso 6" && nextEx.targetReps != null ? nextEx.targetReps : nextEx.reps.split("-").at(-1))));
-    const nextAddedSets = (!wkData.deload && nextEx.addSets)
-      ? Object.entries(nextEx.addSets).reduce((sum, [w, n]) => sum + (parseInt(w, 10) <= week + 1 ? n : 0), 0)
-      : 0;
-    const nextTotalSets = wkData.deload ? deloadSets : nextEx.sets + nextAddedSets;
+    const nextTotalSets = getProgrammedSetCount(nextEx, wkData, week);
     const isLastEx = currentIdx + 1 === allExercises.length - 1;
     return { exName: nextEx.name, muscles: nextEx.muscles, nextSetNum: 1, totalSets: nextTotalSets, targetReps, targetWt, isBW: !nextEx.wt && nextEx.wt !== 0, restSeconds: nextEx.rest, isLastExInSession: isLastEx, isNewExercise: true };
   }, [timer, r, sessionKey, allSets, activeWeeks, activeMeso, week]);
 
   // Handle logging a set from the timer's NextSetCard
-  const logFromTimer = useCallback((exName, setNum, data, nextSetInfo, dismissTimer) => {
-    const exKey = `${sessionKey}|${exName}`;
-    setAllSets(prev => ({ ...prev, [exKey]: { ...(prev[exKey] || {}), [setNum]: data } }));
+  const logFromTimer = useCallback(async (exName, setNum, data, nextSetInfo) => {
     const allExercisesForSync = r.sections.flatMap(sec => sec.exercises);
     const curExForSync = allExercisesForSync.find(ex => ex.name === exName);
-    syncToDb(exName, setNum, data.reps, data.wt, data.band, data.rir ?? null, curExForSync ? curExForSync.muscles : null);
+    const saved = await syncToDb(exName, setNum, data.reps, data.wt, data.band, data.rir ?? null, curExForSync ? curExForSync.muscles : null);
+    if (!saved) return false;
+    const exKey = `${sessionKey}|${exName}`;
+    setAllSets(prev => ({ ...prev, [exKey]: { ...(prev[exKey] || {}), [setNum]: data } }));
 
     // Start rest timer for next set — unless this is the final set of the session
     if (nextSetInfo) {
@@ -3297,10 +3431,9 @@ export default function App() {
       const isLastExercise = allExercises[allExercises.length - 1]?.name === exName;
       const currentEx = allExercises.find(ex => ex.name === exName);
       const isDeload = activeWeeks[week]?.deload;
-      const addedSets = (!isDeload && currentEx?.addSets)
-        ? Object.entries(currentEx.addSets).reduce((sum, [w, n]) => sum + (parseInt(w, 10) <= week + 1 ? n : 0), 0)
-        : 0;
-      const currentTotalSets = isDeload ? 2 : (currentEx ? currentEx.sets + addedSets : nextSetInfo.totalSets);
+      const currentTotalSets = currentEx
+        ? getProgrammedSetCount(currentEx, activeWeeks[week], week)
+        : nextSetInfo.totalSets;
       const isLastSet = currentEx && setNum >= currentTotalSets;
       const isFinalSetOfSession = isLastExercise && isLastSet;
 
@@ -3317,6 +3450,7 @@ export default function App() {
     } else {
       setTimer(null);
     }
+    return true;
   }, [sessionKey, syncToDb, r, activeWeeks, week]);
 
   // Next-set recommendations are supplementary; they must never prevent the
@@ -3423,7 +3557,7 @@ export default function App() {
 
       {/* HISTORY VIEW */}
       <div style={{ display: view === "history" ? "block" : "none" }}>
-        <HistoryView />
+        <HistoryView active={view === "history"} />
       </div><div style={{ display: view === "analytics" ? "block" : "none" }}><AnalyticsView /></div>
 
       {/* WORKOUT VIEW — use display:none instead of unmounting to preserve typed data */}
@@ -3432,7 +3566,14 @@ export default function App() {
         <div style={{ textAlign: "center", padding: 40, color: C.mut, fontSize: 12 }}>Loading session data...</div>
       )}
 
-      {loaded && (<>
+      {loaded && !currentSession && (
+        <div role="alert" style={{ textAlign: "center", padding: 20, color: C.red, fontSize: 12, background: C.card, borderRadius: 10, marginBottom: 10 }}>
+          <div style={{ fontWeight: 800, marginBottom: 6 }}>Workout unavailable — session not loaded</div>
+          <div>{syncStatus || "The workout session could not be loaded from the database."}</div>
+          <div style={{ marginTop: 6 }}>No sets can be logged until the database session is available. Reload the app to retry.</div>
+        </div>
+      )}
+      {loaded && currentSession && (<>
         {/* Routine tabs */}
         <div style={{ display: "flex", gap: 4, marginBottom: 6, position: "sticky", top: 0, background: C.bg, zIndex: 10, paddingBottom: 4 }}>
           {activeRoutineKeys.map((k, i) => (
@@ -3582,6 +3723,10 @@ export default function App() {
                 ← Back to Edit
               </button>
               <button onClick={async () => {
+                  if (skipSaveInFlightRef.current) {
+                    setSyncStatus("Wait for the exercise skip change to finish saving before completing the workout.");
+                    return;
+                  }
                   if (!currentSession) {
                     setSyncStatus("Cannot finish: no active database session is loaded. Your workout has not been saved.");
                     return;
