@@ -2290,10 +2290,12 @@ function saveSessionPerformance(allSets, sessionKey, weekNumber, rir, mesoPrefix
   try { localStorage.setItem(perfKey, JSON.stringify(perf)); } catch(e) {}
 }
 
-function ExerciseCard({ ex, week, weeksConfig, sessionKey, allSets, setAllSets, onStartRest, onSave, onSync, onDeleteFromDb, mesoPrefix, isLastExercise, skipped, onToggleSkip }) {
+const EMPTY_LOGGED_SETS = Object.freeze({});
+
+const ExerciseCard = React.memo(function ExerciseCard({ ex, week, weeksConfig, sessionKey, loggedSets, setAllSets, onStartRest, onSave, onSync, onDeleteFromDb, mesoPrefix, isLastExercise, skipped, onToggleSkip }) {
   const [expanded, setExpanded] = useState(false);
   const exKey = `${sessionKey}|${ex.name}`;
-  const logged = allSets[exKey] || {};
+  const logged = loggedSets || EMPTY_LOGGED_SETS;
   const numDone = Object.keys(logged).length;
   const wkData = (weeksConfig || WEEKS)[week];
   const totalSets = getProgrammedSetCount(ex, wkData, week);
@@ -2496,7 +2498,7 @@ function ExerciseCard({ ex, week, weeksConfig, sessionKey, allSets, setAllSets, 
               <div style={{ fontSize: 9, color: C.mut }}>{numDone}/{totalSets} logged</div>
             </div>
           )}
-          <button onClick={e => { e.stopPropagation(); onToggleSkip(); }} style={{ borderRadius: 6, padding: "4px 7px", fontSize: 9, fontWeight: 700, cursor: "pointer", border: `1px solid ${skipped ? C.org + "55" : C.bdr}`, background: skipped ? C.org + "15" : "transparent", color: skipped ? C.org : C.mut }}>{skipped ? "Undo skip" : "Skip"}</button>
+          <button onClick={e => { e.stopPropagation(); onToggleSkip(exKey); }} style={{ borderRadius: 6, padding: "4px 7px", fontSize: 9, fontWeight: 700, cursor: "pointer", border: `1px solid ${skipped ? C.org + "55" : C.bdr}`, background: skipped ? C.org + "15" : "transparent", color: skipped ? C.org : C.mut }}>{skipped ? "Undo skip" : "Skip"}</button>
           <a href={ex.vid} target="_blank" rel="noopener" onClick={e => e.stopPropagation()}
             style={{ display: "inline-flex", alignItems: "center", gap: 3, background: C.teal + "15", border: `1px solid ${C.teal}33`, borderRadius: 6, padding: "3px 7px", fontSize: 9, color: C.teal, textDecoration: "none", fontWeight: 600 }}>
             ▶ {ex.src}
@@ -2551,7 +2553,7 @@ function ExerciseCard({ ex, week, weeksConfig, sessionKey, allSets, setAllSets, 
       )}
     </div>
   );
-}
+});
 
 // ============================================================
 // HISTORY VIEW
@@ -3698,7 +3700,7 @@ export default function App() {
             {sec.exercises.map((ex, ei) => {
               const isLastSec = si === r.sections.length - 1;
               const isLastEx = isLastSec && ei === sec.exercises.length - 1;
-              return <ExerciseCard key={`${sessionKey}-${ex.name}`} ex={ex} week={week} weeksConfig={activeWeeks} sessionKey={sessionKey} allSets={allSets} setAllSets={setAllSets} onStartRest={startRest} onSave={saveToStorage} onSync={syncToDb} onDeleteFromDb={deleteFromDb} mesoPrefix={activeMeso.shortName} isLastExercise={isLastEx} skipped={!!skippedExercises[`${sessionKey}|${ex.name}`]} onToggleSkip={() => toggleExerciseSkip(`${sessionKey}|${ex.name}`)} />;
+              return <ExerciseCard key={`${sessionKey}-${ex.name}`} ex={ex} week={week} weeksConfig={activeWeeks} sessionKey={sessionKey} loggedSets={allSets[`${sessionKey}|${ex.name}`]} setAllSets={setAllSets} onStartRest={startRest} onSave={saveToStorage} onSync={syncToDb} onDeleteFromDb={deleteFromDb} mesoPrefix={activeMeso.shortName} isLastExercise={isLastEx} skipped={!!skippedExercises[`${sessionKey}|${ex.name}`]} onToggleSkip={toggleExerciseSkip} />;
             })}
           </div>
         ))}
