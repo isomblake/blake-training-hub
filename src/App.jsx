@@ -3078,67 +3078,29 @@ function HistoryView({ active = false }) {
 }
 
 
-function CardioTimer({ recommendedMinutes }) {
-  const [minutes, setMinutes] = useState(recommendedMinutes);
-  const [phase, setPhase] = useState("prep");
-  const [prepMinutes, setPrepMinutes] = useState(5);
+function WarmupTimer() {
   const [remaining, setRemaining] = useState(5 * 60);
   const [running, setRunning] = useState(false);
-  const [metricMode, setMetricMode] = useState("speed");
-  const [speed, setSpeed] = useState("");
-  const [distance, setDistance] = useState("");
-  const [incline, setIncline] = useState("");
+  const [done, setDone] = useState(false);
   const endAtRef = useRef(null);
   const alertedRef = useRef(false);
-  useEffect(() => {
-    if (running) return;
-    setMinutes(recommendedMinutes);
-    setPhase("prep");
-    setPrepMinutes(5);
-    setRemaining(5 * 60);
-    endAtRef.current = null;
-    alertedRef.current = false;
-  }, [recommendedMinutes]);
   useEffect(() => {
     if (!running) return undefined;
     const interval = setInterval(() => {
       const next = Math.max(0, Math.ceil((endAtRef.current - Date.now()) / 1000));
       setRemaining(next);
       if (next === 0) {
-        if (phase === "prep") {
-          setPhase("work");
-          setRemaining(minutes * 60);
-          endAtRef.current = Date.now() + minutes * 60000;
-        } else {
-          setRunning(false);
-          setPhase("done");
-          if (!alertedRef.current) { alertedRef.current = true; playRestBeep(); }
-        }
+        setRunning(false);
+        setDone(true);
+        if (!alertedRef.current) { alertedRef.current = true; playRestBeep(); }
       }
     }, 250);
     return () => clearInterval(interval);
-  }, [running, phase, minutes]);
-  const adjustMinutes = delta => {
-    if (running || phase === "done") return;
-    if (phase === "prep") {
-      const next = Math.max(5, Math.min(30, prepMinutes + delta));
-      if (next === prepMinutes) return;
-      setPrepMinutes(next);
-      setRemaining(next * 60);
-      return;
-    }
-    const next = Math.max(5, Math.min(60, minutes + delta));
-    if (next === minutes) return;
-    setMinutes(next);
-    setRemaining(current => Math.max(0, current + delta * 60));
-  };
+  }, [running]);
   const startOrResume = () => {
-    if (phase === "done") {
-      setPhase("prep");
-      setPrepMinutes(5);
+    if (done) {
       setRemaining(5 * 60);
-      setMinutes(recommendedMinutes);
-      setSpeed(""); setDistance(""); setIncline("");
+      setDone(false);
       alertedRef.current = false;
       endAtRef.current = Date.now() + 5 * 60000;
       setRunning(true);
@@ -3152,45 +3114,122 @@ function CardioTimer({ recommendedMinutes }) {
     setRunning(false);
   };
   const reset = () => {
-    setRunning(false); setMinutes(recommendedMinutes); setPhase("prep"); setPrepMinutes(5); setRemaining(5 * 60);
-    endAtRef.current = null; alertedRef.current = false;
+    setRunning(false);
+    setDone(false);
+    setRemaining(5 * 60);
+    endAtRef.current = null;
+    alertedRef.current = false;
+  };
+  const display = value => `${Math.floor(value / 60)}:${String(value % 60).padStart(2, "0")}`;
+  return (
+    <div style={{ background:C.c2, border:`1px solid ${C.bdr}`, borderRadius:10, padding:"9px 11px", marginBottom:10, display:"flex", alignItems:"center", justifyContent:"space-between", gap:10 }}>
+      <div style={{ minWidth:0 }}>
+        <div style={{ color:C.txt, fontSize:11, fontWeight:700 }}>5-minute walking warm-up</div>
+        <div style={{ color:C.mut, fontSize:9, marginTop:2 }}>Before lifting · flat treadmill walk</div>
+      </div>
+      <div style={{ display:"flex", alignItems:"center", gap:6, flexShrink:0 }}>
+        <div style={{ color:done?C.grn:C.txt, fontSize:18, fontWeight:800, fontVariantNumeric:"tabular-nums", minWidth:44, textAlign:"center" }}>{display(remaining)}</div>
+        <button onClick={running?pause:startOrResume} style={{ padding:"6px 9px", border:0, borderRadius:7, background:running?C.org:C.teal, color:C.bg, fontSize:10, fontWeight:800 }}>{running?"Pause":done?"Again":remaining===300?"Start":"Resume"}</button>
+        <button onClick={reset} style={{ padding:"6px 8px", border:`1px solid ${C.bdr}`, borderRadius:7, background:"transparent", color:C.mut, fontSize:10 }}>Reset</button>
+      </div>
+    </div>
+  );
+}
+
+function CardioTimer({ recommendedMinutes }) {
+  const [minutes, setMinutes] = useState(recommendedMinutes);
+  const [remaining, setRemaining] = useState(recommendedMinutes * 60);
+  const [running, setRunning] = useState(false);
+  const [done, setDone] = useState(false);
+  const [metricMode, setMetricMode] = useState("speed");
+  const [speed, setSpeed] = useState("");
+  const [distance, setDistance] = useState("");
+  const [incline, setIncline] = useState("");
+  const endAtRef = useRef(null);
+  const alertedRef = useRef(false);
+  useEffect(() => {
+    if (running) return;
+    setMinutes(recommendedMinutes);
+    setRemaining(recommendedMinutes * 60);
+    setDone(false);
+    endAtRef.current = null;
+    alertedRef.current = false;
+  }, [recommendedMinutes]);
+  useEffect(() => {
+    if (!running) return undefined;
+    const interval = setInterval(() => {
+      const next = Math.max(0, Math.ceil((endAtRef.current - Date.now()) / 1000));
+      setRemaining(next);
+      if (next === 0) {
+        setRunning(false);
+        setDone(true);
+        if (!alertedRef.current) { alertedRef.current = true; playRestBeep(); }
+      }
+    }, 250);
+    return () => clearInterval(interval);
+  }, [running]);
+  const adjustMinutes = delta => {
+    if (running || done) return;
+    const next = Math.max(5, Math.min(60, minutes + delta));
+    if (next === minutes) return;
+    setMinutes(next);
+    setRemaining(current => Math.max(0, current + delta * 60));
+  };
+  const startOrResume = () => {
+    if (done) {
+      setMinutes(recommendedMinutes);
+      setRemaining(recommendedMinutes * 60);
+      setDone(false);
+      setSpeed(""); setDistance(""); setIncline("");
+      alertedRef.current = false;
+      endAtRef.current = Date.now() + recommendedMinutes * 60000;
+      setRunning(true);
+      return;
+    }
+    endAtRef.current = Date.now() + remaining * 1000;
+    setRunning(true);
+  };
+  const pause = () => {
+    if (endAtRef.current) setRemaining(Math.max(0, Math.ceil((endAtRef.current - Date.now()) / 1000)));
+    setRunning(false);
+  };
+  const reset = () => {
+    setRunning(false);
+    setMinutes(recommendedMinutes);
+    setRemaining(recommendedMinutes * 60);
+    setDone(false);
+    endAtRef.current = null;
+    alertedRef.current = false;
     setSpeed(""); setDistance(""); setIncline("");
   };
   const display = value => `${Math.floor(value / 60)}:${String(value % 60).padStart(2, "0")}`;
-  const phaseTotal = phase === "prep" ? prepMinutes * 60 : minutes * 60;
-  const progress = Math.max(0, Math.min(100, ((phaseTotal - remaining) / phaseTotal) * 100));
+  const progress = Math.max(0, Math.min(100, ((minutes * 60 - remaining) / (minutes * 60)) * 100));
   const speedValue = Number(speed);
   const distanceValue = Number(distance);
-  const workingSecondsElapsed = phase === "done" ? minutes * 60 : phase === "work" ? Math.max(0, minutes * 60 - remaining) : 0;
+  const workingSecondsElapsed = done ? minutes * 60 : Math.max(0, minutes * 60 - remaining);
   const durationHours = workingSecondsElapsed / 3600;
   const calculatedDistance = metricMode === "speed" && speed !== "" && Number.isFinite(speedValue) ? speedValue * durationHours : null;
   const calculatedSpeed = metricMode === "distance" && distance !== "" && Number.isFinite(distanceValue) && durationHours > 0 ? distanceValue / durationHours : null;
   return (
     <div style={{ background:C.card, border:`1px solid ${C.bdr}`, borderRadius:14, padding:16, marginTop:10 }}>
-      <div style={{ fontSize:11, color:C.mut, fontWeight:700, letterSpacing:1, textTransform:"uppercase" }}>Cardio session</div>
-      <div style={{ background:C.c2, borderRadius:9, padding:10, marginTop:12, textAlign:"center" }}>
-        <div style={{ color:C.txt, fontSize:12, fontWeight:700 }}>Preparation · walking warm-up, mobility, or stretching</div>
-        <div style={{ color:C.mut, fontSize:10, marginTop:3 }}>Starts at 5 minutes. Adjust in 5-minute increments; preparation stays separate from working cardio.</div>
-      </div>
-      <div style={{ color:C.mut, fontSize:10, fontWeight:700, letterSpacing:1, textAlign:"center", marginTop:16, textTransform:"uppercase" }}>
-        {phase === "prep" ? "Preparation" : phase === "work" ? "Working cardio" : "Session complete"}
-      </div>
-      <div style={{ display:"flex", alignItems:"center", justifyContent:"center", gap:12, margin:"12px 0" }}>
-        <button onClick={() => adjustMinutes(-5)} disabled={running || phase === "done" || (phase === "prep" ? prepMinutes <= 5 : minutes <= 5)}
-          style={{ width:42, height:42, borderRadius:9, border:`1px solid ${C.bdr}`, background:"transparent", color:C.txt, fontSize:22, cursor:"pointer", opacity:running || phase === "done" || (phase === "prep" ? prepMinutes <= 5 : minutes <= 5)?0.4:1 }}>−</button>
+      <div style={{ fontSize:11, color:C.mut, fontWeight:700, letterSpacing:1, textTransform:"uppercase" }}>Working cardio</div>
+      <div style={{ color:C.mut, fontSize:10, marginTop:4 }}>Start this timer after your strength workout. It tracks the full working-cardio target; your pre-lifting warm-up is separate.</div>
+      <div style={{ display:"flex", alignItems:"center", justifyContent:"center", gap:12, margin:"14px 0" }}>
+        <button onClick={() => adjustMinutes(-5)} disabled={running || done || minutes <= 5}
+          style={{ width:42, height:42, borderRadius:9, border:`1px solid ${C.bdr}`, background:"transparent", color:C.txt, fontSize:22, cursor:"pointer", opacity:running || done || minutes <= 5?0.4:1 }}>−</button>
         <div style={{ textAlign:"center", minWidth:92 }}>
-          <div style={{ fontSize:11, color:C.mut }}>{phase === "prep" ? "Preparation time" : "Working target"}</div>
-          <div style={{ fontSize:21, fontWeight:800, color:C.teal }}>{phase === "prep" ? prepMinutes : minutes} min</div>
+          <div style={{ fontSize:11, color:C.mut }}>Working target</div>
+          <div style={{ fontSize:21, fontWeight:800, color:C.teal }}>{minutes} min</div>
         </div>
-        <button onClick={() => adjustMinutes(5)} disabled={running || phase === "done" || (phase === "prep" ? prepMinutes >= 30 : minutes >= 60)}
-          style={{ width:42, height:42, borderRadius:9, border:`1px solid ${C.bdr}`, background:"transparent", color:C.txt, fontSize:22, cursor:"pointer", opacity:running || phase === "done" || (phase === "prep" ? prepMinutes >= 30 : minutes >= 60)?0.4:1 }}>+</button>
+        <button onClick={() => adjustMinutes(5)} disabled={running || done || minutes >= 60}
+          style={{ width:42, height:42, borderRadius:9, border:`1px solid ${C.bdr}`, background:"transparent", color:C.txt, fontSize:22, cursor:"pointer", opacity:running || done || minutes >= 60?0.4:1 }}>+</button>
       </div>
-      <div style={{ textAlign:"center", fontSize:54, lineHeight:1.2, fontWeight:800, fontVariantNumeric:"tabular-nums", color:phase==="done"?C.grn:C.txt }}>{display(remaining)}</div>
+      <div style={{ textAlign:"center", fontSize:54, lineHeight:1.2, fontWeight:800, fontVariantNumeric:"tabular-nums", color:done?C.grn:C.txt }}>{display(remaining)}</div>
       <div style={{ height:6, borderRadius:6, background:C.bdr, overflow:"hidden", margin:"14px 4px 18px" }}>
         <div style={{ width:`${progress}%`, height:"100%", background:C.teal, transition:"width 250ms linear" }} />
       </div>
       <div style={{ display:"flex", gap:8 }}>
-        <button onClick={running?pause:startOrResume} style={{ flex:2, padding:13, border:0, borderRadius:9, background:running?C.org:C.teal, color:C.bg, fontSize:13, fontWeight:800, cursor:"pointer" }}>{running?"Pause":phase==="done"?"Start new session":remaining===phaseTotal?"Start":"Resume"}</button>
+        <button onClick={running?pause:startOrResume} style={{ flex:2, padding:13, border:0, borderRadius:9, background:running?C.org:C.teal, color:C.bg, fontSize:13, fontWeight:800, cursor:"pointer" }}>{running?"Pause":done?"Start new session":remaining===minutes*60?"Start":"Resume"}</button>
         <button onClick={reset} style={{ flex:1, padding:13, border:`1px solid ${C.bdr}`, borderRadius:9, background:"transparent", color:C.txt, fontSize:13, fontWeight:700, cursor:"pointer" }}>Reset</button>
       </div>
       <div style={{ borderTop:`1px solid ${C.bdr}`, marginTop:18, paddingTop:14 }}>
@@ -3213,7 +3252,7 @@ function CardioTimer({ recommendedMinutes }) {
         {calculatedSpeed != null && <div style={{ color:C.mut, fontSize:11, marginTop:8 }}>Calculated average speed: {calculatedSpeed.toFixed(2)} mph</div>}
         <div style={{ color:C.mut, fontSize:10, marginTop:8 }}>Enter the two values your treadmill provides. The third walking metric is calculated from your working-cardio duration.</div>
       </div>
-      <div style={{ color:C.mut, fontSize:10, textAlign:"center", marginTop:12 }}>Preparation is tracked separately and does not reduce your working cardio target. Timer is independent of the workout rest timer.</div>
+      <div style={{ color:C.mut, fontSize:10, textAlign:"center", marginTop:12 }}>Timer is independent of the workout rest timer. Walking metrics remain on this screen and are not saved to workout history.</div>
     </div>
   );
 }
@@ -3868,6 +3907,8 @@ export default function App() {
         </div>
       )}
       {loaded && currentSession && (<>
+        <WarmupTimer />
+
         {/* Routine tabs */}
         <div style={{ display: "flex", gap: 4, marginBottom: 6, position: "sticky", top: 0, background: C.bg, zIndex: 10, paddingBottom: 4 }}>
           {activeRoutineKeys.map((k, i) => (
