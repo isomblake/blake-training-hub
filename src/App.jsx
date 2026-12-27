@@ -3176,14 +3176,14 @@ function CardioTimer({ recommendedMinutes }) {
         {phase === "prep" ? "Preparation" : phase === "work" ? "Working cardio" : "Session complete"}
       </div>
       <div style={{ display:"flex", alignItems:"center", justifyContent:"center", gap:12, margin:"12px 0" }}>
-        <button onClick={() => adjustMinutes(-5)} disabled={running || phase === "done" || minutes <= 5}
-          style={{ width:42, height:42, borderRadius:9, border:`1px solid ${C.bdr}`, background:"transparent", color:C.txt, fontSize:22, cursor:"pointer", opacity:running || phase === "done" || minutes <= 5?0.4:1 }}>−</button>
+        <button onClick={() => adjustMinutes(-5)} disabled={running || phase === "done" || (phase === "prep" ? prepMinutes <= 5 : minutes <= 5)}
+          style={{ width:42, height:42, borderRadius:9, border:`1px solid ${C.bdr}`, background:"transparent", color:C.txt, fontSize:22, cursor:"pointer", opacity:running || phase === "done" || (phase === "prep" ? prepMinutes <= 5 : minutes <= 5)?0.4:1 }}>−</button>
         <div style={{ textAlign:"center", minWidth:92 }}>
           <div style={{ fontSize:11, color:C.mut }}>{phase === "prep" ? "Preparation time" : "Working target"}</div>
           <div style={{ fontSize:21, fontWeight:800, color:C.teal }}>{phase === "prep" ? prepMinutes : minutes} min</div>
         </div>
-        <button onClick={() => adjustMinutes(5)} disabled={running || phase === "done" || minutes >= 60}
-          style={{ width:42, height:42, borderRadius:9, border:`1px solid ${C.bdr}`, background:"transparent", color:C.txt, fontSize:22, cursor:"pointer", opacity:running || phase === "done" || minutes >= 60?0.4:1 }}>+</button>
+        <button onClick={() => adjustMinutes(5)} disabled={running || phase === "done" || (phase === "prep" ? prepMinutes >= 30 : minutes >= 60)}
+          style={{ width:42, height:42, borderRadius:9, border:`1px solid ${C.bdr}`, background:"transparent", color:C.txt, fontSize:22, cursor:"pointer", opacity:running || phase === "done" || (phase === "prep" ? prepMinutes >= 30 : minutes >= 60)?0.4:1 }}>+</button>
       </div>
       <div style={{ textAlign:"center", fontSize:54, lineHeight:1.2, fontWeight:800, fontVariantNumeric:"tabular-nums", color:phase==="done"?C.grn:C.txt }}>{display(remaining)}</div>
       <div style={{ height:6, borderRadius:6, background:C.bdr, overflow:"hidden", margin:"14px 4px 18px" }}>
