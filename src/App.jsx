@@ -3158,15 +3158,41 @@ function WarmupTimer() {
   );
 }
 
-function CardioTimer({ recommendedMinutes }) {
+function CardioTimer({ recommendedMinutes, onSave }) {
   const [minutes, setMinutes] = useState(recommendedMinutes);
   const [remaining, setRemaining] = useState(recommendedMinutes * 60);
   const [running, setRunning] = useState(false);
   const [done, setDone] = useState(false);
   const [distance, setDistance] = useState("");
-  const [incline, setIncline] = useState("");
+  const [inclineDraft, setInclineDraft] = useState("0");
+  const [activeIncline, setActiveIncline] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
   const endAtRef = useRef(null);
   const alertedRef = useRef(false);
+  const activeSegmentRef = useRef(null);
+  const segmentsRef = useRef([]);
+  const hasStartedRef = useRef(false);
+
+  const closeInclineSegment = at => {
+    const active = activeSegmentRef.current;
+    if (!active) return;
+    const durationMs = Math.max(0, at - active.startedAt);
+    if (durationMs > 0) segmentsRef.current.push({ incline_pct: active.incline, duration_ms: durationMs });
+    activeSegmentRef.current = null;
+  };
+
+  const clearSessionMetrics = () => {
+    activeSegmentRef.current = null;
+    segmentsRef.current = [];
+    hasStartedRef.current = false;
+    setDistance("");
+    setInclineDraft("0");
+    setActiveIncline(0);
+    setSaved(false);
+    setSaving(false);
+  };
+
   useEffect(() => {
     if (running) return;
     setMinutes(recommendedMinutes);
@@ -3174,13 +3200,16 @@ function CardioTimer({ recommendedMinutes }) {
     setDone(false);
     endAtRef.current = null;
     alertedRef.current = false;
-  }, [recommendedMinutes]);
+    clearSessionMetrics();
+  }, [recommendedMinutes]); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     if (!running) return undefined;
     const interval = setInterval(() => {
       const next = Math.max(0, Math.ceil((endAtRef.current - Date.now()) / 1000));
       setRemaining(next);
       if (next === 0) {
+        closeInclineSegment(endAtRef.current);
         setRunning(false);
         setDone(true);
         if (!alertedRef.current) { alertedRef.current = true; playRestBeep(); }
@@ -3188,6 +3217,7 @@ function CardioTimer({ recommendedMinutes }) {
     }, 250);
     return () => clearInterval(interval);
   }, [running]);
+
   const adjustMinutes = delta => {
     if (running || done) return;
     const next = Math.max(5, Math.min(60, minutes + delta));
@@ -3195,24 +3225,39 @@ function CardioTimer({ recommendedMinutes }) {
     setMinutes(next);
     setRemaining(current => Math.max(0, current + delta * 60));
   };
+
   const startOrResume = () => {
     if (done) {
       setMinutes(recommendedMinutes);
       setRemaining(recommendedMinutes * 60);
       setDone(false);
-      setDistance(""); setIncline("");
+      clearSessionMetrics();
       alertedRef.current = false;
       endAtRef.current = Date.now() + recommendedMinutes * 60000;
+      activeSegmentRef.current = { incline: activeIncline, startedAt: Date.now() };
+      hasStartedRef.current = true;
       setRunning(true);
       return;
     }
-    endAtRef.current = Date.now() + remaining * 1000;
+    const now = Date.now();
+    if (!hasStartedRef.current) {
+      segmentsRef.current = [];
+      activeSegmentRef.current = { incline: activeIncline, startedAt: now };
+      hasStartedRef.current = true;
+    } else {
+      activeSegmentRef.current = { incline: activeIncline, startedAt: now };
+    }
+    endAtRef.current = now + remaining * 1000;
     setRunning(true);
   };
+
   const pause = () => {
-    if (endAtRef.current) setRemaining(Math.max(0, Math.ceil((endAtRef.current - Date.now()) / 1000)));
+    const now = Date.now();
+    if (endAtRef.current) setRemaining(Math.max(0, Math.ceil((endAtRef.current - now) / 1000)));
+    closeInclineSegment(now);
     setRunning(false);
   };
+
   const reset = () => {
     setRunning(false);
     setMinutes(recommendedMinutes);
@@ -3220,15 +3265,50 @@ function CardioTimer({ recommendedMinutes }) {
     setDone(false);
     endAtRef.current = null;
     alertedRef.current = false;
-    setDistance(""); setIncline("");
+    clearSessionMetrics();
   };
+
+  const updateIncline = () => {
+    const next = Number(inclineDraft);
+    if (!Number.isFinite(next) || next < 0 || next > 20) return;
+    if (next === activeIncline) return;
+    const now = Date.now();
+    if (running) {
+      closeInclineSegment(now);
+      activeSegmentRef.current = { incline: next, startedAt: now };
+    }
+    setActiveIncline(next);
+  };
+
+  const completedSegments = segmentsRef.current;
+  const totalTrackedMs = completedSegments.reduce((sum, segment) => sum + segment.duration_ms, 0);
+  const averageIncline = totalTrackedMs > 0
+    ? completedSegments.reduce((sum, segment) => sum + segment.incline_pct * segment.duration_ms, 0) / totalTrackedMs
+    : 0;
+  const durationSeconds = Math.round(totalTrackedMs / 1000);
   const display = value => `${Math.floor(value / 60)}:${String(value % 60).padStart(2, "0")}`;
   const progress = Math.max(0, Math.min(100, ((minutes * 60 - remaining) / (minutes * 60)) * 100));
+
+  const save = async () => {
+    const miles = Number(distance);
+    if (!Number.isFinite(miles) || miles <= 0 || durationSeconds <= 0 || saving || saved) return;
+    setSaving(true);
+    const result = await onSave({
+      distance_miles: miles,
+      duration_seconds: durationSeconds,
+      average_incline_pct: Number(averageIncline.toFixed(2)),
+      incline_segments: completedSegments.map(segment => ({
+        incline_pct: segment.incline_pct,
+        duration_seconds: Number((segment.duration_ms / 1000).toFixed(2))
+      }))
+    });
+    setSaving(false);
+    if (result) setSaved(true);
+  };
 
   return (
     <div style={{ background:C.card, border:`1px solid ${C.bdr}`, borderRadius:14, padding:16, marginTop:10 }}>
       <div style={{ fontSize:11, color:C.mut, fontWeight:700, letterSpacing:1, textTransform:"uppercase" }}>Working cardio</div>
-
       <div style={{ display:"flex", alignItems:"center", justifyContent:"center", gap:12, margin:"14px 0" }}>
         <button onClick={() => adjustMinutes(-5)} disabled={running || done || minutes <= 5}
           style={{ width:42, height:42, borderRadius:9, border:`1px solid ${C.bdr}`, background:"transparent", color:C.txt, fontSize:22, cursor:"pointer", opacity:running || done || minutes <= 5?0.4:1 }}>−</button>
@@ -3255,21 +3335,91 @@ function CardioTimer({ recommendedMinutes }) {
             <input type="number" min="0" step="0.01" value={distance} onChange={e => setDistance(e.target.value)} placeholder="e.g. 1.2" style={{ display:"block", boxSizing:"border-box", width:"100%", marginTop:5, padding:10, borderRadius:8, border:`1px solid ${C.bdr}`, background:C.c2, color:C.txt, fontSize:13 }} />
           </label>
           <label style={{ color:C.mut, fontSize:10 }}>
-            Average incline (%)
-            <input type="number" min="0" max="20" step="0.5" value={incline} onChange={e => setIncline(e.target.value)} placeholder="e.g. 2.0" style={{ display:"block", boxSizing:"border-box", width:"100%", marginTop:5, padding:10, borderRadius:8, border:`1px solid ${C.bdr}`, background:C.c2, color:C.txt, fontSize:13 }} />
+            Current incline (%)
+            <input type="number" min="0" max="20" step="0.5" value={inclineDraft} onChange={e => setInclineDraft(e.target.value)} style={{ display:"block", boxSizing:"border-box", width:"100%", marginTop:5, padding:10, borderRadius:8, border:`1px solid ${C.bdr}`, background:C.c2, color:C.txt, fontSize:13 }} />
           </label>
         </div>
+        <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", gap:8, marginTop:9 }}>
+          <div style={{ color:C.mut, fontSize:10 }}>Tracking at <strong style={{ color:C.teal }}>{activeIncline}%</strong></div>
+          <button onClick={updateIncline} disabled={done || Number(inclineDraft) === activeIncline || !Number.isFinite(Number(inclineDraft)) || Number(inclineDraft) < 0 || Number(inclineDraft) > 20}
+            style={{ padding:"7px 10px", border:0, borderRadius:7, background:C.teal, color:C.bg, fontSize:10, fontWeight:800, opacity:done || Number(inclineDraft) === activeIncline ? 0.45 : 1 }}>Update incline</button>
+        </div>
+        {done && <div style={{ color:C.txt, fontSize:11, marginTop:10 }}>Average incline: <strong>{averageIncline.toFixed(2)}%</strong> · Duration: <strong>{display(durationSeconds)}</strong></div>}
+        {done && !saved && (
+          <div style={{ marginTop:10 }}>
+            <button onClick={save} disabled={saving || !Number.isFinite(Number(distance)) || Number(distance) <= 0 || durationSeconds <= 0 || IS_VERCEL_PREVIEW}
+              style={{ width:"100%", padding:11, border:0, borderRadius:8, background:C.grn, color:C.bg, fontSize:12, fontWeight:800, opacity:saving || !distance || Number(distance) <= 0 || IS_VERCEL_PREVIEW?0.5:1 }}>
+              {saving?"Saving…":"Save to Cardio History"}
+            </button>
+            {IS_VERCEL_PREVIEW && <div style={{ color:C.mut, fontSize:10, marginTop:5 }}>Saving is disabled in preview mode.</div>}
+          </div>
+        )}
+        {saved && <div style={{ color:C.grn, fontSize:11, marginTop:10, fontWeight:700 }}>Saved to Cardio History.</div>}
       </div>
-      <div style={{ color:C.mut, fontSize:10, textAlign:"center", marginTop:12 }}>Walking metrics are for reference and are not saved to workout history.</div>
     </div>
   );
 }
+
 function CardioView({ recommendedMinutes }) {
+  const [history, setHistory] = useState([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState("");
+
+  const loadHistory = async () => {
+    if (IS_VERCEL_PREVIEW) return;
+    setHistoryLoading(true);
+    const { data, error } = await supabase
+      .from("cardio_sessions")
+      .select("id, date, duration_seconds, distance_miles, average_incline_pct, created_at")
+      .order("date", { ascending: false })
+      .order("created_at", { ascending: false })
+      .limit(30);
+    if (error) setHistoryError("Unable to load cardio history.");
+    else { setHistory(data || []); setHistoryError(""); }
+    setHistoryLoading(false);
+  };
+
+  useEffect(() => { loadHistory(); }, []);
+
+  const saveCardioSession = async metrics => {
+    if (IS_VERCEL_PREVIEW) return false;
+    const now = new Date();
+    const localDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    const { error } = await supabase.from("cardio_sessions").insert({
+      date: localDate,
+      duration_seconds: metrics.duration_seconds,
+      distance_miles: metrics.distance_miles,
+      average_incline_pct: metrics.average_incline_pct,
+      incline_segments: metrics.incline_segments
+    });
+    if (error) {
+      setHistoryError("Unable to save cardio session. Please try again.");
+      return false;
+    }
+    setHistoryError("");
+    await loadHistory();
+    return true;
+  };
+
+  const displayDuration = seconds => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
   return (
     <div>
       <div style={{ fontSize:18, fontWeight:800, color:C.teal, marginTop:12 }}>Cardio</div>
       <div style={{ color:C.mut, fontSize:12, marginTop:5 }}>Three sessions per week: after each lower-body workout and one flexible day.</div>
-      <CardioTimer recommendedMinutes={recommendedMinutes} />
+      <CardioTimer recommendedMinutes={recommendedMinutes} onSave={saveCardioSession} />
+      <div style={{ background:C.c2, borderRadius:10, padding:12, marginTop:12 }}>
+        <div style={{ color:C.txt, fontSize:12, fontWeight:700, marginBottom:5 }}>Cardio History</div>
+        {IS_VERCEL_PREVIEW && <div style={{ color:C.mut, fontSize:10 }}>History is unavailable in preview mode.</div>}
+        {!IS_VERCEL_PREVIEW && historyLoading && <div style={{ color:C.mut, fontSize:10 }}>Loading history…</div>}
+        {!IS_VERCEL_PREVIEW && historyError && <div style={{ color:C.org, fontSize:10 }}>{historyError}</div>}
+        {!IS_VERCEL_PREVIEW && !historyLoading && !historyError && history.length === 0 && <div style={{ color:C.mut, fontSize:10 }}>No cardio sessions saved yet.</div>}
+        {!IS_VERCEL_PREVIEW && history.map(item => (
+          <div key={item.id} style={{ borderTop:`1px solid ${C.bdr}`, paddingTop:8, marginTop:8 }}>
+            <div style={{ color:C.txt, fontSize:11, fontWeight:700 }}>{new Date(item.date + "T00:00:00").toLocaleDateString()}</div>
+            <div style={{ color:C.mut, fontSize:10, marginTop:3 }}>{Number(item.distance_miles).toFixed(2)} mi · {displayDuration(item.duration_seconds)} · {Number(item.average_incline_pct).toFixed(2)}% average incline</div>
+          </div>
+        ))}
+      </div>
       <div style={{ background:C.c2, borderRadius:10, padding:12, marginTop:12 }}>
         <div style={{ color:C.txt, fontSize:12, fontWeight:700, marginBottom:5 }}>Meso 7 progression</div>
         <div style={{ color:C.mut, fontSize:11, lineHeight:1.7 }}>Weeks 1–2: 20 minutes · Weeks 3–4: 25 minutes · Week 5: 30 minutes · Deload: 20 minutes.</div>
