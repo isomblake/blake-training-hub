@@ -3079,6 +3079,7 @@ function HistoryView({ active = false }) {
 
 
 function WarmupTimer() {
+  const [minutes, setMinutes] = useState(5);
   const [remaining, setRemaining] = useState(5 * 60);
   const [running, setRunning] = useState(false);
   const [done, setDone] = useState(false);
@@ -3097,12 +3098,19 @@ function WarmupTimer() {
     }, 250);
     return () => clearInterval(interval);
   }, [running]);
+  const adjustMinutes = delta => {
+    if (running || done) return;
+    const next = Math.max(1, Math.min(15, minutes + delta));
+    if (next === minutes) return;
+    setMinutes(next);
+    setRemaining(next * 60);
+  };
   const startOrResume = () => {
     if (done) {
-      setRemaining(5 * 60);
+      setRemaining(minutes * 60);
       setDone(false);
       alertedRef.current = false;
-      endAtRef.current = Date.now() + 5 * 60000;
+      endAtRef.current = Date.now() + minutes * 60000;
       setRunning(true);
       return;
     }
@@ -3116,21 +3124,28 @@ function WarmupTimer() {
   const reset = () => {
     setRunning(false);
     setDone(false);
-    setRemaining(5 * 60);
+    setRemaining(minutes * 60);
     endAtRef.current = null;
     alertedRef.current = false;
   };
   const display = value => `${Math.floor(value / 60)}:${String(value % 60).padStart(2, "0")}`;
   return (
-    <div style={{ background:C.c2, border:`1px solid ${C.bdr}`, borderRadius:10, padding:"9px 11px", marginBottom:10, display:"flex", alignItems:"center", justifyContent:"space-between", gap:10 }}>
-      <div style={{ minWidth:0 }}>
-        <div style={{ color:C.txt, fontSize:11, fontWeight:700 }}>5-minute walking warm-up</div>
-        <div style={{ color:C.mut, fontSize:9, marginTop:2 }}>Before lifting · flat treadmill walk</div>
+    <div style={{ background:C.c2, border:`1px solid ${C.bdr}`, borderRadius:10, padding:"9px 11px", marginBottom:10 }}>
+      <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", gap:10 }}>
+        <div style={{ minWidth:0 }}>
+          <div style={{ color:C.txt, fontSize:11, fontWeight:700 }}>Pre-lifting walking warm-up</div>
+          <div style={{ color:C.mut, fontSize:9, marginTop:2 }}>Flat treadmill walk · adjustable in 1-minute increments</div>
+        </div>
+        <div style={{ display:"flex", alignItems:"center", gap:6, flexShrink:0 }}>
+          <button onClick={() => adjustMinutes(-1)} disabled={running || done || minutes <= 1} style={{ padding:"5px 8px", border:`1px solid ${C.bdr}`, borderRadius:7, background:"transparent", color:C.txt, fontSize:14, opacity:running || done || minutes <= 1?0.4:1 }}>−</button>
+          <div style={{ color:C.teal, fontSize:12, fontWeight:800, minWidth:35, textAlign:"center" }}>{minutes} min</div>
+          <button onClick={() => adjustMinutes(1)} disabled={running || done || minutes >= 15} style={{ padding:"5px 8px", border:`1px solid ${C.bdr}`, borderRadius:7, background:"transparent", color:C.txt, fontSize:14, opacity:running || done || minutes >= 15?0.4:1 }}>+</button>
+        </div>
       </div>
-      <div style={{ display:"flex", alignItems:"center", gap:6, flexShrink:0 }}>
-        <div style={{ color:done?C.grn:C.txt, fontSize:18, fontWeight:800, fontVariantNumeric:"tabular-nums", minWidth:44, textAlign:"center" }}>{display(remaining)}</div>
-        <button onClick={running?pause:startOrResume} style={{ padding:"6px 9px", border:0, borderRadius:7, background:running?C.org:C.teal, color:C.bg, fontSize:10, fontWeight:800 }}>{running?"Pause":done?"Again":remaining===300?"Start":"Resume"}</button>
-        <button onClick={reset} style={{ padding:"6px 8px", border:`1px solid ${C.bdr}`, borderRadius:7, background:"transparent", color:C.mut, fontSize:10 }}>Reset</button>
+      <div style={{ display:"flex", alignItems:"center", justifyContent:"center", gap:8, marginTop:8 }}>
+        <div style={{ color:done?C.grn:C.txt, fontSize:20, fontWeight:800, fontVariantNumeric:"tabular-nums", minWidth:54, textAlign:"center" }}>{display(remaining)}</div>
+        <button onClick={running?pause:startOrResume} style={{ padding:"6px 12px", border:0, borderRadius:7, background:running?C.org:C.teal, color:C.bg, fontSize:10, fontWeight:800 }}>{running?"Pause":done?"Again":remaining===minutes*60?"Start":"Resume"}</button>
+        <button onClick={reset} style={{ padding:"6px 9px", border:`1px solid ${C.bdr}`, borderRadius:7, background:"transparent", color:C.mut, fontSize:10 }}>Reset</button>
       </div>
     </div>
   );
