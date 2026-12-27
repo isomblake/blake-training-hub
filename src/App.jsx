@@ -201,6 +201,7 @@ async function subscribeToPush(reg) {
 }
 
 async function requestNotifPermission() {
+  if (IS_VERCEL_PREVIEW) return false;
   console.log("PUSH: requestNotifPermission called");
   if (!("Notification" in window)) { console.log("PUSH: Notification API not available"); return false; }
   if (Notification.permission === "granted") {
@@ -3319,7 +3320,7 @@ export default function App() {
   const [currentSession, setCurrentSession] = useState(null);
   const [syncStatus, setSyncStatus] = useState("");
   const [dbConnected, setDbConnected] = useState(false);
-  const [view, setView] = useState("workout"); // "workout" or "history"
+  const [view, setView] = useState(IS_VERCEL_PREVIEW ? "cardio" : "workout"); // "workout", "cardio", "history", or "analytics"
   const sessionStartRef = useRef(null);
   const pendingSetSavesRef = useRef(new Set());
   const failedSetSavesRef = useRef(new Map());
