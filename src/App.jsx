@@ -1675,6 +1675,56 @@ const SCULPTED_DELOAD_WEEKS = [
   { rir: "4+ RIR", note: "W9 DELOAD · 2 sets · 50% weight · learn Meso 1 moves", smith: 0, cable: 0, iso: 0, deload: true, preDeloaded: true },
 ];
 
+
+const MESO7_ROUTINES = {
+  "Upper A": { day:"D1", sections:[
+    {name:"Chest",exercises:[{name:"Smith Flat Bench Press",muscles:"Chest",sets:5,reps:"8-12",targetReps:10,rest:150,wt:120,vid:"https://www.muscleandstrength.com/exercises/smith-machine-bench-press.html",src:"M&S"}]},
+    {name:"Back",exercises:[{name:"Cable Lat Pulldown (Close)",muscles:"Lats",sets:5,reps:"8-12",targetReps:10,rest:150,wt:190,vid:"https://www.muscleandstrength.com/exercises/close-grip-pull-down.html",src:"M&S"}]},
+    {name:"Shoulders",exercises:[
+      {name:"DB Lateral Raise",muscles:"Side Delts",sets:4,reps:"12-20",targetReps:15,rest:60,wt:15,vid:"https://www.youtube.com/watch?v=4hTUCDUQaNA",src:"YouTube"},
+      {name:"Cable Face Pull (Rope)",muscles:"Rear Delts · Upper Back",sets:4,reps:"12-20",targetReps:15,rest:60,wt:75,vid:"https://www.muscleandstrength.com/exercises/cable-face-pull",src:"M&S"}]},
+    {name:"Arms",exercises:[
+      {name:"Cable EZ Bar Curl",muscles:"Biceps",sets:4,reps:"10-15",targetReps:12,rest:90,wt:52.5,vid:"https://www.muscleandstrength.com/exercises/cable-curl.html",src:"M&S"},
+      {name:"Cable OH Tricep Extension",muscles:"Triceps",sets:4,reps:"10-15",targetReps:12,rest:90,wt:45,vid:"https://www.muscleandstrength.com/exercises/standing-low-pulley-overhead-tricep-extension-(rope-extension).html",src:"M&S"}]}
+  ]},
+  "Lower A": { day:"D2", sections:[
+    {name:"Hamstrings + Glutes",exercises:[
+      {name:"Smith Stiff-Leg Deadlift",muscles:"Hamstrings · Glutes",sets:3,reps:"8-12",targetReps:10,rest:150,wt:145,vid:"https://www.muscleandstrength.com/exercises/smith-machine-stiff-leg-deadlift.html",src:"M&S"},
+      {name:"Smith Hip Thrust",muscles:"Glutes",sets:3,reps:"8-12",targetReps:10,rest:120,wt:140,vid:"https://www.muscleandstrength.com/exercises/barbell-hip-thrust.html",src:"M&S"}]},
+    {name:"Calves",exercises:[{name:"Smith Deficit Calf Raise",muscles:"Calves",sets:3,reps:"10-20",targetReps:15,rest:60,wt:140,note:"Keep only if pain-free and not worse later or the next morning",vid:"https://www.muscleandstrength.com/exercises/smith-machine-calf-raise.html",src:"M&S"}]},
+    {name:"Core + Delts",exercises:[
+      {name:"Cable Crunch (Kneeling)",muscles:"Abs",sets:3,reps:"10-20",targetReps:15,rest:60,wt:80,vid:"https://www.muscleandstrength.com/exercises/cable-crunch.html",src:"M&S"},
+      {name:"Cable Upright Row",muscles:"Side Delts · Traps",sets:3,reps:"12-20",targetReps:15,rest:60,wt:50,note:"Use a comfortable grip and range; stop below shoulder height",vid:"https://www.muscleandstrength.com/exercises/cable-upright-row.html",src:"M&S"}]}
+  ]},
+  "Upper B": { day:"D3", sections:[
+    {name:"Chest",exercises:[{name:"Smith Incline Press",muscles:"Upper Chest",sets:5,reps:"8-12",targetReps:10,rest:150,wt:100,vid:"https://www.muscleandstrength.com/exercises/incline-smith-machine-bench-press.html",src:"M&S"}]},
+    {name:"Back",exercises:[{name:"Seated Cable Row (Neutral)",muscles:"Upper Back · Lats",sets:5,reps:"8-12",targetReps:10,rest:150,wt:180,vid:"https://www.muscleandstrength.com/exercises/seated-row.html",src:"M&S"}]},
+    {name:"Shoulders",exercises:[
+      {name:"Cable Cross-Body Lateral",muscles:"Side Delts",sets:4,reps:"12-20",targetReps:15,rest:60,wt:10,vid:"https://www.muscleandstrength.com/exercises/one-arm-cable-lateral-raise.html",src:"M&S"},
+      {name:"Cable Rear Delt Fly",muscles:"Rear Delts",sets:4,reps:"12-20",targetReps:15,rest:60,wt:5,note:"Build clean reps before increasing the stack",vid:"https://www.muscleandstrength.com/exercises/standing-cable-flys.html",src:"M&S"}]},
+    {name:"Arms",exercises:[
+      {name:"Cable Bayesian Curl",muscles:"Biceps",sets:4,reps:"10-15",targetReps:12,rest:90,wt:27.5,vid:"https://barbend.com/bayesian-curl/",src:"BarBend"},
+      {name:"Cable Pushdown (Bar)",muscles:"Triceps",sets:4,reps:"10-15",targetReps:12,rest:90,wt:75,vid:"https://www.muscleandstrength.com/exercises/tricep-extension.html",src:"M&S"}]}
+  ]},
+  "Lower B": { day:"D4", sections:[
+    {name:"Hamstrings + Glutes",exercises:[
+      {name:"Barbell RDL",muscles:"Hamstrings · Glutes",sets:3,reps:"8-12",targetReps:10,rest:150,wt:130,vid:"https://www.youtube.com/watch?v=_oyxCn2iSjU",src:"YouTube"},
+      {name:"Smith Hip Thrust",muscles:"Glutes",sets:3,reps:"8-12",targetReps:10,rest:120,wt:140,vid:"https://www.muscleandstrength.com/exercises/barbell-hip-thrust.html",src:"M&S"}]},
+    {name:"Calves",exercises:[{name:"Smith Deficit Calf Raise",muscles:"Calves",sets:3,reps:"10-20",targetReps:15,rest:60,wt:140,note:"Keep only if pain-free and not worse later or the next morning",vid:"https://www.muscleandstrength.com/exercises/smith-machine-calf-raise.html",src:"M&S"}]},
+    {name:"Core + Delts",exercises:[
+      {name:"Hanging Straight-Leg Raise",muscles:"Abs",sets:3,reps:"8-15",targetReps:10,rest:60,wt:null,bodyweight:true,vid:"https://www.muscleandstrength.com/exercises/hanging-leg-raise.html",src:"M&S"},
+      {name:"Cable Upright Row",muscles:"Side Delts · Traps",sets:3,reps:"12-20",targetReps:15,rest:60,wt:50,note:"Use a comfortable grip and range; stop below shoulder height",vid:"https://www.muscleandstrength.com/exercises/cable-upright-row.html",src:"M&S"}]}
+  ]}
+};
+const MESO7_WEEKS = [
+  {rir:"3–4 RIR",note:"W1 · Re-establish working loads and confirm knee tolerance",smith:0,cable:0,iso:0,deload:false},
+  {rir:"3 RIR",note:"W2 · Add reps first; increase load only when performance supports it",smith:2.5,cable:2.5,iso:0,deload:false},
+  {rir:"2–3 RIR",note:"W3 · Progress stable lifts without chasing fatigue",smith:5,cable:2.5,iso:2.5,deload:false},
+  {rir:"2 RIR",note:"W4 · Continue controlled progression; no forced reps",smith:5,cable:5,iso:2.5,deload:false},
+  {rir:"1–2 RIR",note:"W5 · Final accumulation week; stop short of failure",smith:5,cable:5,iso:2.5,deload:false},
+  {rir:"4–5+ RIR",note:"DELOAD · 2 sets per exercise · about 50% recent working load · recover",smith:0,cable:0,iso:0,deload:true}
+];
+
 const MESOCYCLES = [
   {
     id: "sculpted-strength",
@@ -1728,6 +1778,11 @@ const MESOCYCLES = [
     id: "rp-meso-6", name: "RP Meso 6", shortName: "Meso 6",
     startDate: "2026-11-23", endDate: "2026-12-27", weeks: MESO6_WEEKS,
     routines: MESO6_ROUTINES, note: "Four accumulation weeks · Nov 23–Dec 20 · complete rest Dec 21–27 for Pittsburgh travel · cardio 25–30 min twice weekly",
+  },
+  {
+    id: "rp-meso-7", name: "RP Meso 7", shortName: "Meso 7",
+    startDate: "2026-12-28", endDate: "2027-02-07", weeks: MESO7_WEEKS,
+    routines: MESO7_ROUTINES, note: "Five accumulation weeks plus deload · Dec 28–Feb 7 · no squats or leg extensions · cardio 3 times weekly",
   },
 ];
 
@@ -3022,6 +3077,82 @@ function HistoryView({ active = false }) {
   );
 }
 
+
+function CardioTimer({ recommendedMinutes }) {
+  const [minutes, setMinutes] = useState(recommendedMinutes);
+  const [remaining, setRemaining] = useState(recommendedMinutes * 60);
+  const [running, setRunning] = useState(false);
+  const endAtRef = useRef(null);
+  const alertedRef = useRef(false);
+  useEffect(() => {
+    if (running) return;
+    setMinutes(recommendedMinutes);
+    setRemaining(recommendedMinutes * 60);
+    alertedRef.current = false;
+  }, [recommendedMinutes, running]);
+  useEffect(() => {
+    if (!running) return undefined;
+    const interval = setInterval(() => {
+      const next = Math.max(0, Math.ceil((endAtRef.current - Date.now()) / 1000));
+      setRemaining(next);
+      if (next === 0) {
+        setRunning(false);
+        if (!alertedRef.current) { alertedRef.current = true; playRestBeep(); }
+      }
+    }, 250);
+    return () => clearInterval(interval);
+  }, [running]);
+  const chooseMinutes = value => {
+    setRunning(false); setMinutes(value); setRemaining(value * 60);
+    endAtRef.current = null; alertedRef.current = false;
+  };
+  const startOrResume = () => {
+    if (remaining <= 0) { setRemaining(minutes * 60); endAtRef.current = Date.now() + minutes * 60000; alertedRef.current = false; }
+    else endAtRef.current = Date.now() + remaining * 1000;
+    setRunning(true);
+  };
+  const pause = () => {
+    if (endAtRef.current) setRemaining(Math.max(0, Math.ceil((endAtRef.current - Date.now()) / 1000)));
+    setRunning(false);
+  };
+  const reset = () => { setRunning(false); setRemaining(minutes * 60); endAtRef.current = null; alertedRef.current = false; };
+  const display = value => `${Math.floor(value / 60)}:${String(value % 60).padStart(2, "0")}`;
+  const progress = Math.max(0, Math.min(100, ((minutes * 60 - remaining) / (minutes * 60)) * 100));
+  return (
+    <div style={{ background:C.card, border:`1px solid ${C.bdr}`, borderRadius:14, padding:16, marginTop:10 }}>
+      <div style={{ fontSize:11, color:C.mut, fontWeight:700, letterSpacing:1, textTransform:"uppercase" }}>Cardio session</div>
+      <div style={{ display:"flex", justifyContent:"center", gap:8, margin:"16px 0" }}>
+        {[20,25,30].map(value => <button key={value} onClick={() => chooseMinutes(value)} disabled={running}
+          style={{ padding:"9px 18px", borderRadius:8, border:`1px solid ${minutes===value?C.teal:C.bdr}`, background:minutes===value?C.teal+"22":"transparent", color:minutes===value?C.teal:C.mut, fontSize:13, fontWeight:700, cursor:running?"not-allowed":"pointer", opacity:running?0.5:1 }}>{value} min</button>)}
+      </div>
+      <div style={{ textAlign:"center", fontSize:54, lineHeight:1.2, fontWeight:800, fontVariantNumeric:"tabular-nums", color:remaining===0?C.grn:C.txt }}>{display(remaining)}</div>
+      <div style={{ height:6, borderRadius:6, background:C.bdr, overflow:"hidden", margin:"14px 4px 18px" }}>
+        <div style={{ width:`${progress}%`, height:"100%", background:C.teal, transition:"width 250ms linear" }} />
+      </div>
+      <div style={{ display:"flex", gap:8 }}>
+        <button onClick={running?pause:startOrResume} style={{ flex:2, padding:13, border:0, borderRadius:9, background:running?C.org:C.teal, color:C.bg, fontSize:13, fontWeight:800, cursor:"pointer" }}>{running?"Pause":remaining===minutes*60?"Start":"Resume"}</button>
+        <button onClick={reset} style={{ flex:1, padding:13, border:`1px solid ${C.bdr}`, borderRadius:9, background:"transparent", color:C.txt, fontSize:13, fontWeight:700, cursor:"pointer" }}>Reset</button>
+      </div>
+      {remaining===0 && <div style={{ textAlign:"center", color:C.grn, fontSize:12, fontWeight:700, marginTop:12 }}>Session complete</div>}
+      <div style={{ color:C.mut, fontSize:10, textAlign:"center", marginTop:12 }}>Independent of the workout rest timer. Completion uses the app's existing sound setting.</div>
+    </div>
+  );
+}
+function CardioView({ recommendedMinutes }) {
+  return (
+    <div>
+      <div style={{ fontSize:18, fontWeight:800, color:C.teal, marginTop:12 }}>Cardio</div>
+      <div style={{ color:C.mut, fontSize:12, lineHeight:1.6, marginTop:5 }}>Three sessions per week. Do one after each lower-body workout, plus one flexible session on Wednesday, Friday, or Sunday. Wednesday is the default; use Friday or Sunday when it fits better.</div>
+      <CardioTimer recommendedMinutes={recommendedMinutes} />
+      <div style={{ background:C.c2, borderRadius:10, padding:12, marginTop:12 }}>
+        <div style={{ color:C.txt, fontSize:12, fontWeight:700, marginBottom:5 }}>Meso 7 progression</div>
+        <div style={{ color:C.mut, fontSize:11, lineHeight:1.7 }}>Weeks 1–2: 20 minutes · Weeks 3–4: 25 minutes · Week 5: 30 minutes · Deload: 20 minutes.</div>
+        <div style={{ color:C.mut, fontSize:11, lineHeight:1.6, marginTop:6 }}>Keep the effort moderate and choose a pace and incline your knee tolerates. If symptoms rise during the session or remain worse afterward, reduce or skip that session rather than forcing the target.</div>
+      </div>
+    </div>
+  );
+}
+
 // ============================================================
 // ANALYTICS PORTAL — isolated read-only dashboard
 // ============================================================
@@ -3592,6 +3723,10 @@ export default function App() {
             style={{ flex: 1, padding: "6px", borderRadius: 8, border: `1px solid ${view === "workout" ? C.blu : C.bdr}`, background: view === "workout" ? C.blu + "22" : "transparent", color: view === "workout" ? C.blu : C.mut, fontSize: 11, fontWeight: 700, cursor: "pointer" }}>
             Workout
           </button>
+          <button onClick={() => setView("cardio")}
+            style={{ flex: 1, padding: "6px", borderRadius: 8, border: `1px solid ${view === "cardio" ? C.teal : C.bdr}`, background: view === "cardio" ? C.teal + "22" : "transparent", color: view === "cardio" ? C.teal : C.mut, fontSize: 11, fontWeight: 700, cursor: "pointer" }}>
+            Cardio
+          </button>
           <button onClick={() => setView("history")}
             style={{ flex: 1, padding: "6px", borderRadius: 8, border: `1px solid ${view === "history" ? C.gld : C.bdr}`, background: view === "history" ? C.gld + "22" : "transparent", color: view === "history" ? C.gld : C.mut, fontSize: 11, fontWeight: 700, cursor: "pointer" }}>
             History
@@ -3633,6 +3768,9 @@ export default function App() {
       )}
 
       {/* HISTORY VIEW */}
+      <div style={{ display: view === "cardio" ? "block" : "none" }}>
+        <CardioView recommendedMinutes={activeMeso.shortName === "Meso 7" ? (week < 2 ? 20 : week < 4 ? 25 : week === 4 ? 30 : 20) : 20} />
+      </div>
       <div style={{ display: view === "history" ? "block" : "none" }}>
         <HistoryView active={view === "history"} />
       </div><div style={{ display: view === "analytics" ? "block" : "none" }}><AnalyticsView /></div>
