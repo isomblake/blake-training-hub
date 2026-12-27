@@ -3142,7 +3142,7 @@ function CardioTimer({ recommendedMinutes }) {
     setRunning(false);
   };
   const reset = () => {
-    setRunning(false); setPhase("warmup"); setRemaining(5 * 60);
+    setRunning(false); setMinutes(recommendedMinutes); setPhase("warmup"); setRemaining(5 * 60);
     endAtRef.current = null; alertedRef.current = false;
     setSpeed(""); setDistance(""); setIncline("");
   };
