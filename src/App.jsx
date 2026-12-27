@@ -3163,8 +3163,6 @@ function CardioTimer({ recommendedMinutes }) {
   const [remaining, setRemaining] = useState(recommendedMinutes * 60);
   const [running, setRunning] = useState(false);
   const [done, setDone] = useState(false);
-  const [metricMode, setMetricMode] = useState("speed");
-  const [speed, setSpeed] = useState("");
   const [distance, setDistance] = useState("");
   const [incline, setIncline] = useState("");
   const endAtRef = useRef(null);
@@ -3202,7 +3200,7 @@ function CardioTimer({ recommendedMinutes }) {
       setMinutes(recommendedMinutes);
       setRemaining(recommendedMinutes * 60);
       setDone(false);
-      setSpeed(""); setDistance(""); setIncline("");
+      setDistance(""); setIncline("");
       alertedRef.current = false;
       endAtRef.current = Date.now() + recommendedMinutes * 60000;
       setRunning(true);
@@ -3222,20 +3220,15 @@ function CardioTimer({ recommendedMinutes }) {
     setDone(false);
     endAtRef.current = null;
     alertedRef.current = false;
-    setSpeed(""); setDistance(""); setIncline("");
+    setDistance(""); setIncline("");
   };
   const display = value => `${Math.floor(value / 60)}:${String(value % 60).padStart(2, "0")}`;
   const progress = Math.max(0, Math.min(100, ((minutes * 60 - remaining) / (minutes * 60)) * 100));
-  const speedValue = Number(speed);
-  const distanceValue = Number(distance);
-  const workingSecondsElapsed = done ? minutes * 60 : Math.max(0, minutes * 60 - remaining);
-  const durationHours = workingSecondsElapsed / 3600;
-  const calculatedDistance = metricMode === "speed" && speed !== "" && Number.isFinite(speedValue) ? speedValue * durationHours : null;
-  const calculatedSpeed = metricMode === "distance" && distance !== "" && Number.isFinite(distanceValue) && durationHours > 0 ? distanceValue / durationHours : null;
+
   return (
     <div style={{ background:C.card, border:`1px solid ${C.bdr}`, borderRadius:14, padding:16, marginTop:10 }}>
       <div style={{ fontSize:11, color:C.mut, fontWeight:700, letterSpacing:1, textTransform:"uppercase" }}>Working cardio</div>
-      <div style={{ color:C.mut, fontSize:10, marginTop:4 }}>Start this timer after your strength workout. It tracks the full working-cardio target; your pre-lifting warm-up is separate.</div>
+
       <div style={{ display:"flex", alignItems:"center", justifyContent:"center", gap:12, margin:"14px 0" }}>
         <button onClick={() => adjustMinutes(-5)} disabled={running || done || minutes <= 5}
           style={{ width:42, height:42, borderRadius:9, border:`1px solid ${C.bdr}`, background:"transparent", color:C.txt, fontSize:22, cursor:"pointer", opacity:running || done || minutes <= 5?0.4:1 }}>−</button>
@@ -3256,25 +3249,18 @@ function CardioTimer({ recommendedMinutes }) {
       </div>
       <div style={{ borderTop:`1px solid ${C.bdr}`, marginTop:18, paddingTop:14 }}>
         <div style={{ color:C.txt, fontSize:12, fontWeight:700, marginBottom:8 }}>Walking metrics</div>
-        <div style={{ display:"flex", gap:7, marginBottom:10 }}>
-          <button onClick={() => setMetricMode("speed")} style={{ flex:1, padding:9, borderRadius:8, border:`1px solid ${metricMode==="speed"?C.teal:C.bdr}`, background:metricMode==="speed"?C.teal+"22":"transparent", color:metricMode==="speed"?C.teal:C.mut, fontSize:11, fontWeight:700 }}>Speed + incline</button>
-          <button onClick={() => setMetricMode("distance")} style={{ flex:1, padding:9, borderRadius:8, border:`1px solid ${metricMode==="distance"?C.teal:C.bdr}`, background:metricMode==="distance"?C.teal+"22":"transparent", color:metricMode==="distance"?C.teal:C.mut, fontSize:11, fontWeight:700 }}>Distance + incline</button>
-        </div>
         <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:9 }}>
           <label style={{ color:C.mut, fontSize:10 }}>
-            {metricMode==="speed"?"Average speed (mph)":"Distance (miles)"}
-            <input type="number" min="0" step="0.1" value={metricMode==="speed"?speed:distance} onChange={e => metricMode==="speed"?setSpeed(e.target.value):setDistance(e.target.value)} placeholder={metricMode==="speed"?"e.g. 3.0":"e.g. 1.2"} style={{ display:"block", boxSizing:"border-box", width:"100%", marginTop:5, padding:10, borderRadius:8, border:`1px solid ${C.bdr}`, background:C.c2, color:C.txt, fontSize:13 }} />
+            Distance (miles)
+            <input type="number" min="0" step="0.01" value={distance} onChange={e => setDistance(e.target.value)} placeholder="e.g. 1.2" style={{ display:"block", boxSizing:"border-box", width:"100%", marginTop:5, padding:10, borderRadius:8, border:`1px solid ${C.bdr}`, background:C.c2, color:C.txt, fontSize:13 }} />
           </label>
           <label style={{ color:C.mut, fontSize:10 }}>
             Average incline (%)
             <input type="number" min="0" max="20" step="0.5" value={incline} onChange={e => setIncline(e.target.value)} placeholder="e.g. 2.0" style={{ display:"block", boxSizing:"border-box", width:"100%", marginTop:5, padding:10, borderRadius:8, border:`1px solid ${C.bdr}`, background:C.c2, color:C.txt, fontSize:13 }} />
           </label>
         </div>
-        {calculatedDistance != null && <div style={{ color:C.mut, fontSize:11, marginTop:8 }}>Estimated working distance: {calculatedDistance.toFixed(2)} miles</div>}
-        {calculatedSpeed != null && <div style={{ color:C.mut, fontSize:11, marginTop:8 }}>Calculated average speed: {calculatedSpeed.toFixed(2)} mph</div>}
-        <div style={{ color:C.mut, fontSize:10, marginTop:8 }}>Enter the two values your treadmill provides. The third walking metric is calculated from your working-cardio duration.</div>
       </div>
-      <div style={{ color:C.mut, fontSize:10, textAlign:"center", marginTop:12 }}>Timer is independent of the workout rest timer. Walking metrics remain on this screen and are not saved to workout history.</div>
+      <div style={{ color:C.mut, fontSize:10, textAlign:"center", marginTop:12 }}>Walking metrics are for reference and are not saved to workout history.</div>
     </div>
   );
 }
@@ -3282,12 +3268,12 @@ function CardioView({ recommendedMinutes }) {
   return (
     <div>
       <div style={{ fontSize:18, fontWeight:800, color:C.teal, marginTop:12 }}>Cardio</div>
-      <div style={{ color:C.mut, fontSize:12, lineHeight:1.6, marginTop:5 }}>Three sessions per week. Do one after each lower-body workout, plus one flexible session on Wednesday, Friday, or Sunday. Wednesday is the default; use Friday or Sunday when it fits better.</div>
+      <div style={{ color:C.mut, fontSize:12, marginTop:5 }}>Three sessions per week: after each lower-body workout and one flexible day.</div>
       <CardioTimer recommendedMinutes={recommendedMinutes} />
       <div style={{ background:C.c2, borderRadius:10, padding:12, marginTop:12 }}>
         <div style={{ color:C.txt, fontSize:12, fontWeight:700, marginBottom:5 }}>Meso 7 progression</div>
         <div style={{ color:C.mut, fontSize:11, lineHeight:1.7 }}>Weeks 1–2: 20 minutes · Weeks 3–4: 25 minutes · Week 5: 30 minutes · Deload: 20 minutes.</div>
-        <div style={{ color:C.mut, fontSize:11, lineHeight:1.6, marginTop:6 }}>Keep the effort moderate and choose a pace and incline your knee tolerates. If symptoms rise during the session or remain worse afterward, reduce or skip that session rather than forcing the target.</div>
+        <div style={{ color:C.mut, fontSize:11, marginTop:6 }}>Keep effort moderate and use an incline your knee tolerates.</div>
       </div>
     </div>
   );
