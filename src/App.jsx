@@ -3080,7 +3080,8 @@ function HistoryView({ active = false }) {
 
 function CardioTimer({ recommendedMinutes }) {
   const [minutes, setMinutes] = useState(recommendedMinutes);
-  const [phase, setPhase] = useState("warmup");
+  const [phase, setPhase] = useState("prep");
+  const [prepMinutes, setPrepMinutes] = useState(5);
   const [remaining, setRemaining] = useState(5 * 60);
   const [running, setRunning] = useState(false);
   const [metricMode, setMetricMode] = useState("speed");
@@ -3092,7 +3093,8 @@ function CardioTimer({ recommendedMinutes }) {
   useEffect(() => {
     if (running) return;
     setMinutes(recommendedMinutes);
-    setPhase("warmup");
+    setPhase("prep");
+    setPrepMinutes(5);
     setRemaining(5 * 60);
     endAtRef.current = null;
     alertedRef.current = false;
@@ -3103,7 +3105,7 @@ function CardioTimer({ recommendedMinutes }) {
       const next = Math.max(0, Math.ceil((endAtRef.current - Date.now()) / 1000));
       setRemaining(next);
       if (next === 0) {
-        if (phase === "warmup") {
+        if (phase === "prep") {
           setPhase("work");
           setRemaining(minutes * 60);
           endAtRef.current = Date.now() + minutes * 60000;
@@ -3118,14 +3120,22 @@ function CardioTimer({ recommendedMinutes }) {
   }, [running, phase, minutes]);
   const adjustMinutes = delta => {
     if (running || phase === "done") return;
+    if (phase === "prep") {
+      const next = Math.max(5, Math.min(30, prepMinutes + delta));
+      if (next === prepMinutes) return;
+      setPrepMinutes(next);
+      setRemaining(next * 60);
+      return;
+    }
     const next = Math.max(5, Math.min(60, minutes + delta));
     if (next === minutes) return;
     setMinutes(next);
-    if (phase === "work") setRemaining(current => Math.max(0, current + delta * 60));
+    setRemaining(current => Math.max(0, current + delta * 60));
   };
   const startOrResume = () => {
     if (phase === "done") {
-      setPhase("warmup");
+      setPhase("prep");
+      setPrepMinutes(5);
       setRemaining(5 * 60);
       setMinutes(recommendedMinutes);
       setSpeed(""); setDistance(""); setIncline("");
@@ -3142,12 +3152,12 @@ function CardioTimer({ recommendedMinutes }) {
     setRunning(false);
   };
   const reset = () => {
-    setRunning(false); setMinutes(recommendedMinutes); setPhase("warmup"); setRemaining(5 * 60);
+    setRunning(false); setMinutes(recommendedMinutes); setPhase("prep"); setPrepMinutes(5); setRemaining(5 * 60);
     endAtRef.current = null; alertedRef.current = false;
     setSpeed(""); setDistance(""); setIncline("");
   };
   const display = value => `${Math.floor(value / 60)}:${String(value % 60).padStart(2, "0")}`;
-  const phaseTotal = phase === "warmup" ? 5 * 60 : minutes * 60;
+  const phaseTotal = phase === "prep" ? prepMinutes * 60 : minutes * 60;
   const progress = Math.max(0, Math.min(100, ((phaseTotal - remaining) / phaseTotal) * 100));
   const speedValue = Number(speed);
   const distanceValue = Number(distance);
@@ -3159,18 +3169,18 @@ function CardioTimer({ recommendedMinutes }) {
     <div style={{ background:C.card, border:`1px solid ${C.bdr}`, borderRadius:14, padding:16, marginTop:10 }}>
       <div style={{ fontSize:11, color:C.mut, fontWeight:700, letterSpacing:1, textTransform:"uppercase" }}>Cardio session</div>
       <div style={{ background:C.c2, borderRadius:9, padding:10, marginTop:12, textAlign:"center" }}>
-        <div style={{ color:C.txt, fontSize:12, fontWeight:700 }}>5-minute warm-up · flat walk · 0% incline</div>
-        <div style={{ color:C.mut, fontSize:10, marginTop:3 }}>Automatically runs before your working cardio.</div>
+        <div style={{ color:C.txt, fontSize:12, fontWeight:700 }}>Preparation · walking warm-up, mobility, or stretching</div>
+        <div style={{ color:C.mut, fontSize:10, marginTop:3 }}>Starts at 5 minutes. Adjust in 5-minute increments; preparation stays separate from working cardio.</div>
       </div>
       <div style={{ color:C.mut, fontSize:10, fontWeight:700, letterSpacing:1, textAlign:"center", marginTop:16, textTransform:"uppercase" }}>
-        {phase === "warmup" ? "Warm-up" : phase === "work" ? "Working cardio" : "Session complete"}
+        {phase === "prep" ? "Preparation" : phase === "work" ? "Working cardio" : "Session complete"}
       </div>
       <div style={{ display:"flex", alignItems:"center", justifyContent:"center", gap:12, margin:"12px 0" }}>
         <button onClick={() => adjustMinutes(-5)} disabled={running || phase === "done" || minutes <= 5}
           style={{ width:42, height:42, borderRadius:9, border:`1px solid ${C.bdr}`, background:"transparent", color:C.txt, fontSize:22, cursor:"pointer", opacity:running || phase === "done" || minutes <= 5?0.4:1 }}>−</button>
         <div style={{ textAlign:"center", minWidth:92 }}>
-          <div style={{ fontSize:11, color:C.mut }}>Working target</div>
-          <div style={{ fontSize:21, fontWeight:800, color:C.teal }}>{minutes} min</div>
+          <div style={{ fontSize:11, color:C.mut }}>{phase === "prep" ? "Preparation time" : "Working target"}</div>
+          <div style={{ fontSize:21, fontWeight:800, color:C.teal }}>{phase === "prep" ? prepMinutes : minutes} min</div>
         </div>
         <button onClick={() => adjustMinutes(5)} disabled={running || phase === "done" || minutes >= 60}
           style={{ width:42, height:42, borderRadius:9, border:`1px solid ${C.bdr}`, background:"transparent", color:C.txt, fontSize:22, cursor:"pointer", opacity:running || phase === "done" || minutes >= 60?0.4:1 }}>+</button>
@@ -3203,7 +3213,7 @@ function CardioTimer({ recommendedMinutes }) {
         {calculatedSpeed != null && <div style={{ color:C.mut, fontSize:11, marginTop:8 }}>Calculated average speed: {calculatedSpeed.toFixed(2)} mph</div>}
         <div style={{ color:C.mut, fontSize:10, marginTop:8 }}>Enter the two values your treadmill provides. The third walking metric is calculated from your working-cardio duration.</div>
       </div>
-      <div style={{ color:C.mut, fontSize:10, textAlign:"center", marginTop:12 }}>Warm-up is tracked separately from working cardio. Timer is independent of the workout rest timer.</div>
+      <div style={{ color:C.mut, fontSize:10, textAlign:"center", marginTop:12 }}>Preparation is tracked separately and does not reduce your working cardio target. Timer is independent of the workout rest timer.</div>
     </div>
   );
 }
