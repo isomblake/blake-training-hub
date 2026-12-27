@@ -3234,7 +3234,7 @@ function CardioTimer({ recommendedMinutes, onSave }) {
       clearSessionMetrics();
       alertedRef.current = false;
       endAtRef.current = Date.now() + recommendedMinutes * 60000;
-      activeSegmentRef.current = { incline: activeIncline, startedAt: Date.now() };
+      activeSegmentRef.current = { incline: 0, startedAt: Date.now() };
       hasStartedRef.current = true;
       setRunning(true);
       return;
@@ -3293,17 +3293,22 @@ function CardioTimer({ recommendedMinutes, onSave }) {
     const miles = Number(distance);
     if (!Number.isFinite(miles) || miles <= 0 || durationSeconds <= 0 || saving || saved) return;
     setSaving(true);
-    const result = await onSave({
-      distance_miles: miles,
-      duration_seconds: durationSeconds,
-      average_incline_pct: Number(averageIncline.toFixed(2)),
-      incline_segments: completedSegments.map(segment => ({
-        incline_pct: segment.incline_pct,
-        duration_seconds: Number((segment.duration_ms / 1000).toFixed(2))
-      }))
-    });
-    setSaving(false);
-    if (result) setSaved(true);
+    try {
+      const result = await onSave({
+        distance_miles: miles,
+        duration_seconds: durationSeconds,
+        average_incline_pct: Number(averageIncline.toFixed(2)),
+        incline_segments: completedSegments.map(segment => ({
+          incline_pct: segment.incline_pct,
+          duration_seconds: Number((segment.duration_ms / 1000).toFixed(2))
+        }))
+      });
+      if (result) setSaved(true);
+    } catch (error) {
+      console.error("Cardio history save failed:", error);
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
