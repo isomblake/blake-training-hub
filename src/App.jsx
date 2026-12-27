@@ -1,6 +1,12 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { supabase } from "./supabaseClient";
 import AnalyticsDashboard from "./AnalyticsDashboard";
+
+ // Preview deployments share production Supabase credentials. Keep preview sessions
+ // read-only: do not run migrations, create workout sessions, or refresh push records.
+const IS_VERCEL_PREVIEW = typeof window !== "undefined" &&
+  window.location.hostname.endsWith("-isomblake-7056s-projects.vercel.app") &&
+  window.location.hostname !== "blake-training-hub.vercel.app";
 const { getNextHistorySetNumber, getWorkoutSessionKey, isSessionFinishing, getSetSaveKey, getResumableSessions, selectBestWorkoutSession, getStartupRecoverySelection, finishSessionAfterSetSaves } = require("./workoutSessionIntegrity.js");
 
 // === SOUND SYSTEM ===
@@ -94,7 +100,7 @@ const VAPID_PUBLIC_KEY = "BJWYcIo0sRyX_IJ-ydcbh1_mq-U0STuQvqWUvQFE45c_y0Jxg--291
 
 // Auto-register service worker on page load so it's ready for push
 let _swRegistration = null;
-if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+if (!IS_VERCEL_PREVIEW && typeof window !== 'undefined' && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('/sw.js')
       .then(reg => {
@@ -3391,6 +3397,11 @@ export default function App() {
   // the initial default routine/week can create an orphan session before history
   // selection finishes and changes the workout shown to the user.
   useEffect(() => {
+    if (IS_VERCEL_PREVIEW) {
+      setSyncStatus("Preview mode — workout database actions are disabled to protect production data.");
+      setLoaded(true);
+      return undefined;
+    }
     let cancelled = false;
     (async () => {
       try {
@@ -3426,11 +3437,13 @@ export default function App() {
 
   // One-time: rename exercise with degree symbol so DB matches app
   useEffect(() => {
+    if (IS_VERCEL_PREVIEW) return;
     supabase.from('exercises').update({ name: 'Smith Incline Press' }).eq('name', 'Smith Incline Press (30°)').then(() => {});
   }, []);
 
   // One-time: back-fill W5 RIR from localStorage into Supabase sets.notes
   useEffect(() => {
+    if (IS_VERCEL_PREVIEW) return;
     if (localStorage.getItem('training-hub-rir-migrated-v1')) return;
     let perf = {};
     try { perf = JSON.parse(localStorage.getItem('training-hub-perf-Meso-1') || '{}'); } catch(e) {}
@@ -3464,6 +3477,7 @@ export default function App() {
 
   // One-time: ensure Meso 2 exercises and mesocycle row exist in Supabase
   useEffect(() => {
+    if (IS_VERCEL_PREVIEW) return;
     if (localStorage.getItem('training-hub-meso2-db-setup-v1')) return;
     (async () => {
       const newExercises = [
@@ -3487,6 +3501,7 @@ export default function App() {
 
   // Versioned reconciliation: M3/M4 complete; M5 active.
   useEffect(() => {
+    if (IS_VERCEL_PREVIEW) return;
     if (localStorage.getItem('training-hub-meso-dates-fix-v3')) return;
     (async () => {
       await supabase.from('mesocycles').update({end_date:'2026-07-12',status:'completed'}).eq('name','RP Hypertrophy Meso 2');
@@ -3503,6 +3518,7 @@ export default function App() {
 
   // One-time: ensure Meso 3 exercises and mesocycle row exist in Supabase
   useEffect(() => {
+    if (IS_VERCEL_PREVIEW) return;
     if (localStorage.getItem('training-hub-meso3-db-setup-v1')) return;
     (async () => {
       const newExercises = [
@@ -3534,7 +3550,7 @@ export default function App() {
 
   // Load session only after startup recovery has selected the correct routine/week.
   useEffect(() => {
-    if (!startupSelectionReady) return;
+    if (IS_VERCEL_PREVIEW || !startupSelectionReady) return;
     let cancelled = false;
     // Invalidate the previous session immediately. Never let set logging target
     // the prior routine/week while the next session is being fetched.
