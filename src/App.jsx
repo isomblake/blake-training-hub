@@ -3268,6 +3268,17 @@ function CardioTimer({ recommendedMinutes, onSave }) {
     clearSessionMetrics();
   };
 
+  const finishSession = () => {
+    if (!hasStartedRef.current || done) return;
+    const now = Date.now();
+    if (running && endAtRef.current) {
+      setRemaining(Math.max(0, Math.ceil((endAtRef.current - now) / 1000)));
+      closeInclineSegment(now);
+    }
+    setRunning(false);
+    setDone(true);
+  };
+
   const updateIncline = () => {
     const next = Number(inclineDraft);
     if (!Number.isFinite(next) || next < 0 || next > 20) return;
@@ -3332,6 +3343,9 @@ function CardioTimer({ recommendedMinutes, onSave }) {
         <button onClick={running?pause:startOrResume} style={{ flex:2, padding:13, border:0, borderRadius:9, background:running?C.org:C.teal, color:C.bg, fontSize:13, fontWeight:800, cursor:"pointer" }}>{running?"Pause":done?"Start new session":remaining===minutes*60?"Start":"Resume"}</button>
         <button onClick={reset} style={{ flex:1, padding:13, border:`1px solid ${C.bdr}`, borderRadius:9, background:"transparent", color:C.txt, fontSize:13, fontWeight:700, cursor:"pointer" }}>Reset</button>
       </div>
+      {(running || (hasStartedRef.current && !done)) && (
+        <button onClick={finishSession} style={{ width:"100%", marginTop:8, padding:11, border:`1px solid ${C.org}`, borderRadius:9, background:"transparent", color:C.org, fontSize:12, fontWeight:800, cursor:"pointer" }}>Finish Session</button>
+      )}
       <div style={{ borderTop:`1px solid ${C.bdr}`, marginTop:18, paddingTop:14 }}>
         <div style={{ color:C.txt, fontSize:12, fontWeight:700, marginBottom:8 }}>Walking metrics</div>
         <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:9 }}>
