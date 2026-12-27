@@ -3877,10 +3877,12 @@ export default function App() {
             style={{ flex: 1, padding: "6px", borderRadius: 8, border: `1px solid ${view === "cardio" ? C.teal : C.bdr}`, background: view === "cardio" ? C.teal + "22" : "transparent", color: view === "cardio" ? C.teal : C.mut, fontSize: 11, fontWeight: 700, cursor: "pointer" }}>
             Cardio
           </button>
+          {!IS_VERCEL_PREVIEW && (
           <button onClick={() => setView("history")}
             style={{ flex: 1, padding: "6px", borderRadius: 8, border: `1px solid ${view === "history" ? C.gld : C.bdr}`, background: view === "history" ? C.gld + "22" : "transparent", color: view === "history" ? C.gld : C.mut, fontSize: 11, fontWeight: 700, cursor: "pointer" }}>
             History
-          </button><button onClick={() => setView("analytics")} style={{ flex: 1, padding: "6px", borderRadius: 8, border: "1px solid " + C.bdr, color: C.mut, fontSize: 11, fontWeight: 700, cursor: "pointer", background: "transparent" }}>Analytics</button>
+          </button>
+          )}<button onClick={() => setView("analytics")} style={{ flex: 1, padding: "6px", borderRadius: 8, border: "1px solid " + C.bdr, color: C.mut, fontSize: 11, fontWeight: 700, cursor: "pointer", background: "transparent" }}>Analytics</button>
         </div>
       </div>
 
