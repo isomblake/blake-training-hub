@@ -3201,7 +3201,7 @@ function CardioTimer({ recommendedMinutes, onSave }) {
     endAtRef.current = null;
     alertedRef.current = false;
     clearSessionMetrics();
-  }, [recommendedMinutes]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [recommendedMinutes]);
 
   useEffect(() => {
     if (!running) return undefined;
