@@ -3172,6 +3172,7 @@ function CardioTimer({ recommendedMinutes, onSave }) {
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const endAtRef = useRef(null);
+  const countUpStartedAtRef = useRef(null);
   const alertedRef = useRef(false);
   const activeSegmentRef = useRef(null);
   const segmentsRef = useRef([]);
