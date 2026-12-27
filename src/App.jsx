@@ -3121,7 +3121,7 @@ function CardioTimer({ recommendedMinutes }) {
     const next = Math.max(5, Math.min(60, minutes + delta));
     if (next === minutes) return;
     setMinutes(next);
-    if (phase === "work") setRemaining(next * 60);
+    if (phase === "work") setRemaining(current => Math.max(0, current + delta * 60));
   };
   const startOrResume = () => {
     if (phase === "done") {
@@ -3151,7 +3151,8 @@ function CardioTimer({ recommendedMinutes }) {
   const progress = Math.max(0, Math.min(100, ((phaseTotal - remaining) / phaseTotal) * 100));
   const speedValue = Number(speed);
   const distanceValue = Number(distance);
-  const durationHours = minutes / 60;
+  const workingSecondsElapsed = phase === "done" ? minutes * 60 : phase === "work" ? Math.max(0, minutes * 60 - remaining) : 0;
+  const durationHours = workingSecondsElapsed / 3600;
   const calculatedDistance = metricMode === "speed" && speed !== "" && Number.isFinite(speedValue) ? speedValue * durationHours : null;
   const calculatedSpeed = metricMode === "distance" && distance !== "" && Number.isFinite(distanceValue) && durationHours > 0 ? distanceValue / durationHours : null;
   return (
