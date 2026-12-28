@@ -3404,7 +3404,11 @@ function CardioTimer({ recommendedMinutes, onSave }) {
   return (
     <div style={{ background:C.card, border:`1px solid ${C.bdr}`, borderRadius:14, padding:16, marginTop:10 }}>
       <div style={{ fontSize:11, color:C.mut, fontWeight:700, letterSpacing:1, textTransform:"uppercase" }}>{warmup ? "Warm-up" : cooldown ? "Cool down" : "Working cardio"}</div>
-      {!hasStartedRef.current && !done && <div style={{ color:C.mut, fontSize:10, textAlign:"center", marginTop:5 }}>Optional 5-minute warm-up before your working interval.</div>}
+      {!hasStartedRef.current && !done && (
+        <button onClick={() => { const next = !warmup; setWarmup(next); setRemaining((next ? warmupMinutes : minutes) * 60); }} style={{ display:"block", margin:"8px auto 0", padding:"7px 11px", border:"1px solid " + (warmup ? C.teal : C.bdr), borderRadius:8, background:warmup ? C.teal+"18" : "transparent", color:warmup ? C.teal : C.mut, fontSize:11, fontWeight:700, cursor:"pointer" }}>
+          {warmup ? "✓ 5-minute warm-up added · Remove" : "+ Add 5-minute warm-up"}
+        </button>
+      )}
       <div style={{ display:"flex", alignItems:"center", justifyContent:"center", gap:12, margin:"14px 0" }}>
         <button onClick={() => adjustMinutes(-5)} disabled={running || done || minutes <= 5}
           style={{ width:42, height:42, borderRadius:9, border:`1px solid ${C.bdr}`, background:"transparent", color:C.txt, fontSize:22, cursor:"pointer", opacity:running || done || minutes <= 5?0.4:1 }}>−</button>
