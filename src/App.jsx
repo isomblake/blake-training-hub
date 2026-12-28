@@ -3258,7 +3258,7 @@ function CardioTimer({ recommendedMinutes, onSave }) {
     const next = Math.max(5, Math.min(60, minutes + delta));
     if (next === minutes) return;
     setMinutes(next);
-    setRemaining(current => Math.max(0, current + delta * 60));
+    if (!warmup) setRemaining(current => Math.max(0, current + delta * 60));
   };
 
   const startOrResume = () => {
