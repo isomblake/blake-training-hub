@@ -4273,6 +4273,7 @@ export default function App() {
         <div style={{ background: C.card, border: "1px solid " + C.bdr, borderRadius: 10, padding: 12, marginBottom: 10 }}>
           <div style={{ fontSize: 11, color: C.teal, fontWeight: 800, marginBottom: 5 }}>READ-ONLY PREVIEW</div>
           <div style={{ fontSize: 10, color: C.mut, marginBottom: 10 }}>Program and progression display only. Logging and database changes are disabled in preview to protect production data.</div>
+          <WarmupTimer />
           <div style={{ display: "flex", gap: 4, marginBottom: 8 }}>
             {activeRoutineKeys.map((key, index) => <button key={key} onClick={() => setRoutine(index)} style={{ flex: 1, padding: "7px 2px", borderRadius: 7, border: "1px solid " + (routine === index ? C.blu : C.bdr), background: routine === index ? C.blu + "22" : "transparent", color: routine === index ? C.blu : C.mut, fontSize: 10, fontWeight: 700 }}>{key}</button>)}
           </div>
