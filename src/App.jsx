@@ -834,6 +834,7 @@ function getExCategory(name, rest) {
 // total jumps; dumbbells use available rack increments; cable stacks may use 2.5.
 function getExerciseLoadStep(ex) {
   const name = String(ex?.name || "");
+  if (name === "DB Lateral Raise") return 2.5;
   if (name.toLowerCase().startsWith("smith") ||
       name.startsWith("DB ") ||
       name.toLowerCase().startsWith("barbell ")) return 5;
