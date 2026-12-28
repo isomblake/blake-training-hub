@@ -3166,6 +3166,7 @@ function CardioTimer({ recommendedMinutes, onSave }) {
   const [done, setDone] = useState(false);
   const [cooldown, setCooldown] = useState(false);
   const [countUpSeconds, setCountUpSeconds] = useState(0);
+  const [workingDurationSeconds, setWorkingDurationSeconds] = useState(0);
   const [distance, setDistance] = useState("");
   const [inclineDraft, setInclineDraft] = useState("0");
   const [activeIncline, setActiveIncline] = useState(0);
@@ -3225,6 +3226,7 @@ function CardioTimer({ recommendedMinutes, onSave }) {
       if (next === 0) {
         const targetReachedAt = endAtRef.current;
         closeInclineSegment(targetReachedAt);
+        setWorkingDurationSeconds(Math.round(segmentsRef.current.reduce((sum, segment) => sum + segment.duration_ms, 0) / 1000));
         activeSegmentRef.current = { incline: activeIncline, startedAt: targetReachedAt };
         countUpStartedAtRef.current = targetReachedAt;
         setCountUpSeconds(0);
@@ -3337,7 +3339,9 @@ function CardioTimer({ recommendedMinutes, onSave }) {
     if (running && endAtRef.current) {
       const next = Math.max(0, Math.ceil((endAtRef.current - now) / 1000));
       setRemaining(next);
+      closeInclineSegment(now);
     }
+    setWorkingDurationSeconds(Math.round(segmentsRef.current.reduce((sum, segment) => sum + segment.duration_ms, 0) / 1000));
     countUpStartedAtRef.current = now;
     setCountUpSeconds(0);
     setCooldown(true);
@@ -3349,6 +3353,9 @@ function CardioTimer({ recommendedMinutes, onSave }) {
     ? completedSegments.reduce((sum, segment) => sum + segment.incline_pct * segment.duration_ms, 0) / totalTrackedMs
     : 0;
   const durationSeconds = Math.round(totalTrackedMs / 1000);
+  const activeDurationForSpeed = cooldown || done ? (workingDurationSeconds || durationSeconds) : durationSeconds;
+  const activeAverageSpeed = activeDurationForSpeed > 0 && Number(distance) > 0 ? Number(distance) / (activeDurationForSpeed / 3600) : null;
+  const overallAverageSpeed = durationSeconds > 0 && Number(distance) > 0 ? Number(distance) / (durationSeconds / 3600) : null;
   const display = value => `${Math.floor(value / 60)}:${String(value % 60).padStart(2, "0")}`;
   const progress = cooldown ? 100 : Math.max(0, Math.min(100, ((minutes * 60 - remaining) / (minutes * 60)) * 100));
 
@@ -3419,7 +3426,8 @@ function CardioTimer({ recommendedMinutes, onSave }) {
           <button onClick={updateIncline} disabled={done || Number(inclineDraft) === activeIncline || !Number.isFinite(Number(inclineDraft)) || Number(inclineDraft) < 0 || Number(inclineDraft) > 20}
             style={{ padding:"7px 10px", border:0, borderRadius:7, background:C.teal, color:C.bg, fontSize:10, fontWeight:800, opacity:done || Number(inclineDraft) === activeIncline ? 0.45 : 1 }}>Update incline</button>
         </div>
-        {done && <div style={{ color:C.txt, fontSize:11, marginTop:10 }}>Average incline: <strong>{averageIncline.toFixed(2)}%</strong> · Duration: <strong>{display(durationSeconds)}</strong></div>}
+        {done && <div style={{ color:C.txt, fontSize:11, marginTop:10 }}>Average incline: <strong>{averageIncline.toFixed(2)}%</strong> · Total duration: <strong>{display(durationSeconds)}</strong></div>}
+        {done && Number(distance) > 0 && <div style={{ color:C.txt, fontSize:11, marginTop:6, display:"grid", gridTemplateColumns:"1fr 1fr", gap:8 }}><div>Working average speed: <strong style={{ color:C.teal }}>{activeAverageSpeed?.toFixed(2)} mph</strong><div style={{ color:C.mut, fontSize:9 }}>Before cool down · {display(activeDurationForSpeed)}</div></div><div>Overall average speed: <strong style={{ color:C.teal }}>{overallAverageSpeed?.toFixed(2)} mph</strong><div style={{ color:C.mut, fontSize:9 }}>Including cool down · {display(durationSeconds)}</div></div></div>}
         {done && !saved && (
           <div style={{ marginTop:10 }}>
             <button onClick={save} disabled={saving || !Number.isFinite(Number(distance)) || Number(distance) <= 0 || durationSeconds <= 0 || IS_VERCEL_PREVIEW}
