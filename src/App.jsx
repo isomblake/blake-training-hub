@@ -3340,6 +3340,7 @@ function CardioTimer({ recommendedMinutes, onSave }) {
       const next = Math.max(0, Math.ceil((endAtRef.current - now) / 1000));
       setRemaining(next);
       closeInclineSegment(now);
+      activeSegmentRef.current = { incline: activeIncline, startedAt: now };
     }
     setWorkingDurationSeconds(Math.round(segmentsRef.current.reduce((sum, segment) => sum + segment.duration_ms, 0) / 1000));
     countUpStartedAtRef.current = now;
