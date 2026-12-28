@@ -1028,28 +1028,49 @@ function getExerciseLoadRecommendation(ex, perf, targetWeek, wkData, mesoPrefix,
   const targetRir = perf.rir ? parseInt(perf.rir) : null;
   const rirDiff = perf.avgRir != null && targetRir != null ? Number(perf.avgRir) - targetRir : null;
 
-  // Meso 7 Week 2 is deliberately rep-led: hold the prior working load while
-  // reps remain inside the prescribed range. Only performance above the range
-  // earns a single equipment-sized increase; retain the existing RIR safeguards.
-  if (mesoPrefix === "Meso 7" && targetWeek === 2 && avgReps >= minReps && avgReps <= maxReps) {
+  // Meso 7 progression is performance-led, not calendar-led. Compound presses,
+  // pulls and hinges are load-led; isolation work is rep-led. Individual set
+  // results prevent an average from hiding a weak set.
+  if (mesoPrefix === "Meso 7") {
     const hold = Math.max(0, Math.round(avgWt / minStep) * minStep);
-    if (rirDiff != null && rirDiff <= -3) {
-      const reduced = Math.max(0, hold - minStep);
-      return { weight: reduced, targetReps: null, note: `↓ Reduced — ${Math.round(perf.avgRir)} RIR logged (too far below ${targetRir} target)`, smartTarget: reduced !== baseTarget ? reduced : null, smartTargetReps: null };
+    const setReps = Array.isArray(perf.setReps) ? perf.setReps.map(Number).filter(Number.isFinite) : [];
+    const allSetsAtCeiling = setReps.length ? setReps.every(reps => reps >= maxReps) : avgReps >= maxReps;
+    const anySetBelowFloor = setReps.some(reps => reps < minReps);
+    const targetRir = parseRirTarget(wkData.rir);
+    const actualRir = perf.avgRir == null ? null : Number(perf.avgRir);
+    const rirComfortable = actualRir == null || targetRir == null || actualRir >= targetRir - 0.5;
+    const rirVeryLow = actualRir != null && targetRir != null && actualRir <= targetRir - 2;
+    if (ex.noAutoLoadIncrease) {
+      return { weight: hold, targetReps: null, note: "Knee-sensitive lift: load held automatically; progress reps only when pain-free and symptoms remain stable the next morning", smartTarget: hold !== baseTarget ? hold : null, smartTargetReps: null };
     }
-    const holdNote = rirDiff != null && rirDiff <= -2
-      ? `⏸ Holding — ${Math.round(perf.avgRir)} RIR logged (grinding past ${targetRir} target)`
-      : "⏸ Week 2: hold load and build reps before increasing weight";
-    return { weight: hold, targetReps: null, note: holdNote, smartTarget: hold !== baseTarget ? hold : null, smartTargetReps: null };
-  }
-
-  if (mesoPrefix === "Meso 7" && targetWeek === 2 && avgReps > maxReps) {
-    const hold = Math.max(0, Math.round(avgWt / minStep) * minStep);
-    if (rirDiff != null && rirDiff <= -2) {
-      return { weight: hold, targetReps: null, note: `⏸ Holding — ${Math.round(perf.avgRir)} RIR logged (grinding past ${targetRir} target)`, smartTarget: hold !== baseTarget ? hold : null, smartTargetReps: null };
+    if (rirVeryLow || anySetBelowFloor) {
+      const reduced = rirVeryLow ? Math.max(0, hold - minStep) : hold;
+      const note = rirVeryLow
+        ? `↓ Reduced one step — ${Math.round(actualRir)} RIR was materially below the ${wkData.rir} target`
+        : `⏸ Holding load — at least one set fell below the ${minReps}-rep floor`;
+      return { weight: reduced, targetReps: null, note, smartTarget: reduced !== baseTarget ? reduced : null, smartTargetReps: null };
     }
-    const increased = Math.max(0, Math.round((hold + minStep) / minStep) * minStep);
-    return { weight: increased, targetReps: maxReps, note: `↑ Increased one equipment step — ${Math.round(avgReps)} reps exceeded the ${maxReps}-rep range`, smartTarget: increased !== baseTarget ? increased : null, smartTargetReps: maxReps };
+    if (ex.rest >= 120) {
+      if (allSetsAtCeiling && rirComfortable) {
+        const increased = hold + minStep;
+        return { weight: increased, targetReps: minReps, note: `↑ Load-led progression — all sets reached ${maxReps} reps at the planned effort`, smartTarget: increased !== baseTarget ? increased : null, smartTargetReps: minReps };
+      }
+      return { weight: hold, targetReps: null, note: "Hold load; build reps within the range before increasing weight", smartTarget: hold !== baseTarget ? hold : null, smartTargetReps: null };
+    }
+    const priorTarget = Number(perf.targetReps);
+    const currentTarget = Number.isFinite(priorTarget)
+      ? Math.max(minReps, Math.min(maxReps, Math.round(priorTarget)))
+      : Math.max(minReps, Math.min(maxReps, Number(ex.targetReps) || minReps));
+    const nextTarget = Math.min(maxReps, currentTarget + (maxReps >= 20 ? 2 : 1));
+    const allSetsAtTarget = setReps.length ? setReps.every(reps => reps >= currentTarget) : avgReps >= currentTarget;
+    if (allSetsAtTarget && rirComfortable && currentTarget < maxReps) {
+      return { weight: hold, targetReps: nextTarget, note: `↑ Rep-led progression — build toward ${nextTarget} reps before adding load`, smartTarget: hold !== baseTarget ? hold : null, smartTargetReps: nextTarget };
+    }
+    if (allSetsAtCeiling && rirComfortable) {
+      const increased = hold + minStep;
+      return { weight: increased, targetReps: minReps, note: `↑ Load increased after all sets reached ${maxReps} reps at the planned effort`, smartTarget: increased !== baseTarget ? increased : null, smartTargetReps: minReps };
+    }
+    return { weight: hold, targetReps: currentTarget, note: "Hold load and complete the current rep target with consistent form", smartTarget: hold !== baseTarget ? hold : null, smartTargetReps: currentTarget };
   }
 
   const weeklyAdd = wkData[getExCategory(ex.name, ex.rest)] || 0;
@@ -1710,37 +1731,37 @@ const SCULPTED_DELOAD_WEEKS = [
 
 const MESO7_ROUTINES = {
   "Upper A": { day:"D1", sections:[
-    {name:"Chest",exercises:[{name:"Smith Flat Bench Press",muscles:"Chest",sets:5,reps:"8-12",targetReps:10,rest:150,wt:120,vid:"https://www.muscleandstrength.com/exercises/smith-machine-bench-press.html",src:"M&S"}]},
+    {name:"Chest",exercises:[{name:"Smith Flat Bench Press",muscles:"Chest",sets:5,reps:"8-12",targetReps:10,rest:150,wt:125,vid:"https://www.muscleandstrength.com/exercises/smith-machine-bench-press.html",src:"M&S"}]},
     {name:"Back",exercises:[{name:"Cable Lat Pulldown (Close)",muscles:"Lats",sets:5,reps:"8-12",targetReps:10,rest:150,wt:190,vid:"https://www.muscleandstrength.com/exercises/close-grip-pull-down.html",src:"M&S"}]},
     {name:"Shoulders",exercises:[
-      {name:"DB Lateral Raise",muscles:"Side Delts",sets:4,reps:"12-20",targetReps:15,rest:60,wt:15,vid:"https://www.youtube.com/watch?v=4hTUCDUQaNA",src:"YouTube"},
+      {name:"DB Lateral Raise",muscles:"Side Delts",sets:4,reps:"12-20",targetReps:15,rest:60,wt:12.5,vid:"https://www.youtube.com/watch?v=4hTUCDUQaNA",src:"YouTube"},
       {name:"Cable Face Pull (Rope)",muscles:"Rear Delts · Upper Back",sets:4,reps:"12-20",targetReps:15,rest:60,wt:75,vid:"https://www.muscleandstrength.com/exercises/cable-face-pull",src:"M&S"}]},
     {name:"Arms",exercises:[
-      {name:"Cable EZ Bar Curl",muscles:"Biceps",sets:4,reps:"10-15",targetReps:12,rest:90,wt:52.5,vid:"https://www.muscleandstrength.com/exercises/cable-curl.html",src:"M&S"},
-      {name:"Cable OH Tricep Extension",muscles:"Triceps",sets:4,reps:"10-15",targetReps:12,rest:90,wt:45,vid:"https://www.muscleandstrength.com/exercises/standing-low-pulley-overhead-tricep-extension-(rope-extension).html",src:"M&S"}]}
+      {name:"Cable EZ Bar Curl",muscles:"Biceps",sets:4,reps:"10-15",targetReps:12,rest:90,wt:55,vid:"https://www.muscleandstrength.com/exercises/cable-curl.html",src:"M&S"},
+      {name:"Cable OH Tricep Extension",muscles:"Triceps",sets:4,reps:"10-15",targetReps:12,rest:90,wt:47.5,vid:"https://www.muscleandstrength.com/exercises/standing-low-pulley-overhead-tricep-extension-(rope-extension).html",src:"M&S"}]}
   ]},
   "Lower A": { day:"D2", sections:[
     {name:"Hamstrings + Glutes",exercises:[
-      {name:"Smith Stiff-Leg Deadlift",muscles:"Hamstrings · Glutes",sets:3,reps:"8-12",targetReps:10,rest:150,wt:145,vid:"https://www.muscleandstrength.com/exercises/smith-machine-stiff-leg-deadlift.html",src:"M&S"},
-      {name:"Smith Hip Thrust",muscles:"Glutes",sets:3,reps:"8-12",targetReps:10,rest:120,wt:140,vid:"https://www.muscleandstrength.com/exercises/barbell-hip-thrust.html",src:"M&S"}]},
-    {name:"Calves",exercises:[{name:"Smith Deficit Calf Raise",muscles:"Calves",sets:3,reps:"10-20",targetReps:15,rest:60,wt:140,note:"Keep only if pain-free and not worse later or the next morning",vid:"https://www.muscleandstrength.com/exercises/smith-machine-calf-raise.html",src:"M&S"}]},
+      {name:"Smith Stiff-Leg Deadlift",muscles:"Hamstrings · Glutes",sets:3,reps:"8-12",targetReps:10,rest:150,wt:150,vid:"https://www.muscleandstrength.com/exercises/smith-machine-stiff-leg-deadlift.html",src:"M&S"},
+      {name:"Smith Hip Thrust",muscles:"Glutes",sets:3,reps:"8-12",targetReps:10,rest:120,wt:150,vid:"https://www.muscleandstrength.com/exercises/barbell-hip-thrust.html",src:"M&S"}]},
+    {name:"Calves",exercises:[{name:"Smith Deficit Calf Raise",muscles:"Calves",sets:3,reps:"10-20",targetReps:15,rest:60,wt:140,noAutoLoadIncrease:true,note:"Keep only if pain-free and not worse later or the next morning",vid:"https://www.muscleandstrength.com/exercises/smith-machine-calf-raise.html",src:"M&S"}]},
     {name:"Core + Delts",exercises:[
-      {name:"Cable Crunch (Kneeling)",muscles:"Abs",sets:3,reps:"10-20",targetReps:15,rest:60,wt:80,vid:"https://www.muscleandstrength.com/exercises/cable-crunch.html",src:"M&S"},
-      {name:"Cable Upright Row",muscles:"Side Delts · Traps",sets:3,reps:"12-20",targetReps:15,rest:60,wt:50,note:"Use a comfortable grip and range; stop below shoulder height",vid:"https://www.muscleandstrength.com/exercises/cable-upright-row.html",src:"M&S"}]}
+      {name:"Cable Crunch (Kneeling)",muscles:"Abs",sets:3,reps:"15-25",targetReps:20,rest:60,wt:90,vid:"https://www.muscleandstrength.com/exercises/cable-crunch.html",src:"M&S"},
+      {name:"Cable Upright Row",muscles:"Side Delts · Traps",sets:3,reps:"12-20",targetReps:15,rest:60,wt:52.5,note:"Use a comfortable grip and range; stop below shoulder height",vid:"https://www.muscleandstrength.com/exercises/cable-upright-row.html",src:"M&S"}]}
   ]},
   "Upper B": { day:"D3", sections:[
-    {name:"Chest",exercises:[{name:"Smith Incline Press",muscles:"Upper Chest",sets:5,reps:"8-12",targetReps:10,rest:150,wt:100,vid:"https://www.muscleandstrength.com/exercises/incline-smith-machine-bench-press.html",src:"M&S"}]},
-    {name:"Back",exercises:[{name:"Seated Cable Row (Neutral)",muscles:"Upper Back · Lats",sets:5,reps:"8-12",targetReps:10,rest:150,wt:180,vid:"https://www.muscleandstrength.com/exercises/seated-row.html",src:"M&S"}]},
+    {name:"Chest",exercises:[{name:"Smith Incline Press",muscles:"Upper Chest",sets:5,reps:"8-12",targetReps:10,rest:150,wt:105,vid:"https://www.muscleandstrength.com/exercises/incline-smith-machine-bench-press.html",src:"M&S"}]},
+    {name:"Back",exercises:[{name:"Seated Cable Row (Neutral)",muscles:"Upper Back · Lats",sets:5,reps:"8-12",targetReps:10,rest:150,wt:185,vid:"https://www.muscleandstrength.com/exercises/seated-row.html",src:"M&S"}]},
     {name:"Shoulders",exercises:[
-      {name:"Cable Cross-Body Lateral",muscles:"Side Delts",sets:4,reps:"12-20",targetReps:15,rest:60,wt:10,vid:"https://www.muscleandstrength.com/exercises/one-arm-cable-lateral-raise.html",src:"M&S"},
-      {name:"Cable Rear Delt Fly",muscles:"Rear Delts",sets:4,reps:"12-20",targetReps:15,rest:60,wt:5,note:"Build clean reps before increasing the stack",vid:"https://www.muscleandstrength.com/exercises/standing-cable-flys.html",src:"M&S"}]},
+      {name:"Cable Cross-Body Lateral",muscles:"Side Delts",sets:4,reps:"12-20",targetReps:15,rest:60,wt:12.5,vid:"https://www.muscleandstrength.com/exercises/one-arm-cable-lateral-raise.html",src:"M&S"},
+      {name:"Cable Rear Delt Fly",muscles:"Rear Delts",sets:4,reps:"12-20",targetReps:15,rest:60,wt:7.5,note:"Build clean reps before increasing the stack",vid:"https://www.muscleandstrength.com/exercises/standing-cable-flys.html",src:"M&S"}]},
     {name:"Arms",exercises:[
       {name:"Cable Bayesian Curl",muscles:"Biceps",sets:4,reps:"10-15",targetReps:12,rest:90,wt:27.5,vid:"https://barbend.com/bayesian-curl/",src:"BarBend"},
-      {name:"Cable Pushdown (Bar)",muscles:"Triceps",sets:4,reps:"10-15",targetReps:12,rest:90,wt:75,vid:"https://www.muscleandstrength.com/exercises/tricep-extension.html",src:"M&S"}]}
+      {name:"Cable Pushdown (Bar)",muscles:"Triceps",sets:4,reps:"10-15",targetReps:12,rest:90,wt:77.5,vid:"https://www.muscleandstrength.com/exercises/tricep-extension.html",src:"M&S"}]}
   ]},
   "Lower B": { day:"D4", sections:[
     {name:"Hamstrings + Glutes",exercises:[
-      {name:"Barbell RDL",muscles:"Hamstrings · Glutes",sets:3,reps:"8-12",targetReps:10,rest:150,wt:130,vid:"https://www.youtube.com/watch?v=_oyxCn2iSjU",src:"YouTube"},
+      {name:"Barbell RDL",muscles:"Hamstrings · Glutes",sets:3,reps:"8-12",targetReps:10,rest:150,wt:135,vid:"https://www.youtube.com/watch?v=_oyxCn2iSjU",src:"YouTube"},
       {name:"Smith Hip Thrust",muscles:"Glutes",sets:3,reps:"8-12",targetReps:10,rest:120,wt:140,vid:"https://www.muscleandstrength.com/exercises/barbell-hip-thrust.html",src:"M&S"}]},
     {name:"Calves",exercises:[{name:"Smith Deficit Calf Raise",muscles:"Calves",sets:3,reps:"10-20",targetReps:15,rest:60,wt:140,note:"Keep only if pain-free and not worse later or the next morning",vid:"https://www.muscleandstrength.com/exercises/smith-machine-calf-raise.html",src:"M&S"}]},
     {name:"Core + Delts",exercises:[
@@ -2414,7 +2435,9 @@ const ExerciseCard = React.memo(function ExerciseCard({ ex, week, weeksConfig, s
   const baseTarget = ex.wt
     ? wkData.deload
       ? (wkData.preDeloaded ? ex.wt : (deloadActualTarget ?? Math.round(ex.wt * 0.5 / minStep) * minStep))
-      : Math.round((ex.wt + weeklyAdd) / minStep) * minStep
+      : mesoPrefix === "Meso 7"
+        ? Math.round(ex.wt / minStep) * minStep
+        : Math.round((ex.wt + weeklyAdd) / minStep) * minStep
     : null;
 
   // Delegate progression to the shared recommendation function.
