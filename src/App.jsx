@@ -1028,49 +1028,59 @@ function getExerciseLoadRecommendation(ex, perf, targetWeek, wkData, mesoPrefix,
   const targetRir = perf.rir ? parseInt(perf.rir) : null;
   const rirDiff = perf.avgRir != null && targetRir != null ? Number(perf.avgRir) - targetRir : null;
 
-  // Meso 7 progression is performance-led, not calendar-led. Compound presses,
-  // pulls and hinges are load-led; isolation work is rep-led. Individual set
-  // results prevent an average from hiding a weak set.
+  // Meso 7 progression is performance-led. Require complete set-by-set reps and
+  // RIR data before advancing; averages or missing effort ratings cannot trigger progression.
   if (mesoPrefix === "Meso 7") {
     const hold = Math.max(0, Math.round(avgWt / minStep) * minStep);
-    const setReps = Array.isArray(perf.setReps) ? perf.setReps.map(Number).filter(Number.isFinite) : [];
-    const allSetsAtCeiling = setReps.length ? setReps.every(reps => reps >= maxReps) : avgReps >= maxReps;
-    const anySetBelowFloor = setReps.some(reps => reps < minReps);
+    const setReps = Array.isArray(perf.setReps) ? perf.setReps.map(Number) : [];
+    const setRirs = Array.isArray(perf.setRirs) ? perf.setRirs.map(v => v == null || v === "" ? NaN : Number(v)) : [];
+    const expectedSets = Number(ex.sets) || 0;
+    const completeSets = expectedSets > 0 && setReps.length === expectedSets && setRirs.length === expectedSets;
+    const validSetData = completeSets &&
+      setReps.every(v => Number.isFinite(v) && v > 0) &&
+      setRirs.every(v => Number.isFinite(v) && v >= 0 && v <= 10);
+    const [minReps, maxReps] = getRepRangeBounds(ex.reps);
     const targetRir = parseRirTarget(wkData.rir);
-    const actualRir = perf.avgRir == null ? null : Number(perf.avgRir);
-    const rirComfortable = actualRir == null || targetRir == null || actualRir >= targetRir - 0.5;
-    const rirVeryLow = actualRir != null && targetRir != null && actualRir <= targetRir - 2;
+    const rirComfortable = validSetData && targetRir != null &&
+      setRirs.every(v => v >= targetRir - 0.5);
+    const rirTooLow = validSetData && targetRir != null &&
+      setRirs.some(v => v <= targetRir - 2);
+    const anySetBelowFloor = setReps.some(v => Number.isFinite(v) && v < minReps);
+    const allSetsAtCeiling = validSetData && setReps.every(v => v >= maxReps);
+
     if (ex.noAutoLoadIncrease) {
-      return { weight: hold, targetReps: null, note: "Knee-sensitive lift: load held automatically; progress reps only when pain-free and symptoms remain stable the next morning", smartTarget: hold !== baseTarget ? hold : null, smartTargetReps: null };
+      return { weight: hold, targetReps: null, note: "Knee-sensitive lift: automatic load increases are disabled; only progress manually when pain-free and symptoms remain stable the next morning", smartTarget: hold !== baseTarget ? hold : null, smartTargetReps: null };
     }
-    if (rirVeryLow || anySetBelowFloor) {
-      const reduced = rirVeryLow ? Math.max(0, hold - minStep) : hold;
-      const note = rirVeryLow
-        ? `↓ Reduced one step — ${Math.round(actualRir)} RIR was materially below the ${wkData.rir} target`
-        : `⏸ Holding load — at least one set fell below the ${minReps}-rep floor`;
-      return { weight: reduced, targetReps: null, note, smartTarget: reduced !== baseTarget ? reduced : null, smartTargetReps: null };
+    if (!validSetData) {
+      return { weight: hold, targetReps: null, note: "Hold progression — log reps and RIR for every set before an automatic increase", smartTarget: hold !== baseTarget ? hold : null, smartTargetReps: null };
+    }
+    if (anySetBelowFloor || rirTooLow) {
+      return { weight: hold, targetReps: null, note: anySetBelowFloor
+        ? `Hold load — at least one set fell below the ${minReps}-rep floor`
+        : `Hold load — at least one set was materially below the ${wkData.rir} effort target`,
+        smartTarget: hold !== baseTarget ? hold : null, smartTargetReps: null };
     }
     if (ex.rest >= 120) {
       if (allSetsAtCeiling && rirComfortable) {
         const increased = hold + minStep;
-        return { weight: increased, targetReps: minReps, note: `↑ Load-led progression — all sets reached ${maxReps} reps at the planned effort`, smartTarget: increased !== baseTarget ? increased : null, smartTargetReps: minReps };
+        return { weight: increased, targetReps: minReps, note: `Load-led progression — all ${expectedSets} sets reached ${maxReps} reps with RIR on target`, smartTarget: increased !== baseTarget ? increased : null, smartTargetReps: minReps };
       }
-      return { weight: hold, targetReps: null, note: "Hold load; build reps within the range before increasing weight", smartTarget: hold !== baseTarget ? hold : null, smartTargetReps: null };
+      return { weight: hold, targetReps: null, note: "Hold load; build consistent reps across all sets before increasing weight", smartTarget: hold !== baseTarget ? hold : null, smartTargetReps: null };
     }
     const priorTarget = Number(perf.targetReps);
     const currentTarget = Number.isFinite(priorTarget)
       ? Math.max(minReps, Math.min(maxReps, Math.round(priorTarget)))
       : Math.max(minReps, Math.min(maxReps, Number(ex.targetReps) || minReps));
     const nextTarget = Math.min(maxReps, currentTarget + (maxReps >= 20 ? 2 : 1));
-    const allSetsAtTarget = setReps.length ? setReps.every(reps => reps >= currentTarget) : avgReps >= currentTarget;
+    const allSetsAtTarget = setReps.every(v => v >= currentTarget);
     if (allSetsAtTarget && rirComfortable && currentTarget < maxReps) {
-      return { weight: hold, targetReps: nextTarget, note: `↑ Rep-led progression — build toward ${nextTarget} reps before adding load`, smartTarget: hold !== baseTarget ? hold : null, smartTargetReps: nextTarget };
+      return { weight: hold, targetReps: nextTarget, note: `Rep-led progression — all sets met ${currentTarget} reps with RIR on target`, smartTarget: hold !== baseTarget ? hold : null, smartTargetReps: nextTarget };
     }
     if (allSetsAtCeiling && rirComfortable) {
       const increased = hold + minStep;
-      return { weight: increased, targetReps: minReps, note: `↑ Load increased after all sets reached ${maxReps} reps at the planned effort`, smartTarget: increased !== baseTarget ? increased : null, smartTargetReps: minReps };
+      return { weight: increased, targetReps: minReps, note: `Load increased after all sets reached ${maxReps} reps with RIR on target`, smartTarget: increased !== baseTarget ? increased : null, smartTargetReps: minReps };
     }
-    return { weight: hold, targetReps: currentTarget, note: "Hold load and complete the current rep target with consistent form", smartTarget: hold !== baseTarget ? hold : null, smartTargetReps: currentTarget };
+    return { weight: hold, targetReps: currentTarget, note: "Hold load and meet the current rep target consistently at the prescribed effort", smartTarget: hold !== baseTarget ? hold : null, smartTargetReps: currentTarget };
   }
 
   const weeklyAdd = wkData[getExCategory(ex.name, ex.rest)] || 0;
@@ -1734,7 +1744,7 @@ const MESO7_ROUTINES = {
     {name:"Chest",exercises:[{name:"Smith Flat Bench Press",muscles:"Chest",sets:5,reps:"8-12",targetReps:10,rest:150,wt:125,vid:"https://www.muscleandstrength.com/exercises/smith-machine-bench-press.html",src:"M&S"}]},
     {name:"Back",exercises:[{name:"Cable Lat Pulldown (Close)",muscles:"Lats",sets:5,reps:"8-12",targetReps:10,rest:150,wt:190,vid:"https://www.muscleandstrength.com/exercises/close-grip-pull-down.html",src:"M&S"}]},
     {name:"Shoulders",exercises:[
-      {name:"DB Lateral Raise",muscles:"Side Delts",sets:4,reps:"12-20",targetReps:15,rest:60,wt:12.5,vid:"https://www.youtube.com/watch?v=4hTUCDUQaNA",src:"YouTube"},
+      {name:"DB Lateral Raise",muscles:"Side Delts",sets:4,reps:"12-20",targetReps:15,rest:60,wt:15,vid:"https://www.youtube.com/watch?v=4hTUCDUQaNA",src:"YouTube"},
       {name:"Cable Face Pull (Rope)",muscles:"Rear Delts · Upper Back",sets:4,reps:"12-20",targetReps:15,rest:60,wt:75,vid:"https://www.muscleandstrength.com/exercises/cable-face-pull",src:"M&S"}]},
     {name:"Arms",exercises:[
       {name:"Cable EZ Bar Curl",muscles:"Biceps",sets:4,reps:"10-15",targetReps:12,rest:90,wt:55,vid:"https://www.muscleandstrength.com/exercises/cable-curl.html",src:"M&S"},
@@ -2378,13 +2388,14 @@ function saveSessionPerformance(allSets, sessionKey, weekNumber, rir, mesoPrefix
     const lastRir = setsWithRir.length > 0 ? setsWithRir[setsWithRir.length - 1].rir : null;
     const targets = setArr.map(s => Number(s.targetReps)).filter(n => Number.isFinite(n) && n > 0);
     const targetReps = targets.length ? Math.round(targets.reduce((a, b) => a + b, 0) / targets.length) : null;
-    const setReps = setArr.map(s => Number.parseInt(s.reps, 10)).filter(n => Number.isFinite(n) && n > 0);
-    const entry = { avgWt, avgReps, avgWtX, avgRepsX, setReps, targetReps, weekNumber, rir, avgRir: lastRir, sessionKey };
+    const setReps = setArr.map(s => Number.parseInt(s.reps, 10));
+    const setRirs = setArr.map(s => s.rir == null || s.rir === "" ? null : Number(s.rir));
+    const entry = { avgWt, avgReps, avgWtX, avgRepsX, setReps, setRirs, targetReps, weekNumber, rir, avgRir: lastRir, sessionKey };
     const previous = perf[exName] || {};
     const history = Array.isArray(previous.history) ? previous.history : (
       previous.weekNumber != null ? [{
         avgWt: previous.avgWt, avgReps: previous.avgReps, avgWtX: previous.avgWtX,
-        avgRepsX: previous.avgRepsX, setReps: previous.setReps, targetReps: previous.targetReps, weekNumber: previous.weekNumber,
+        avgRepsX: previous.avgRepsX, setReps: previous.setReps, setRirs: previous.setRirs, targetReps: previous.targetReps, weekNumber: previous.weekNumber,
         rir: previous.rir, avgRir: previous.avgRir, sessionKey: previous.sessionKey,
       }] : []
     );
