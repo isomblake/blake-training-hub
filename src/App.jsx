@@ -3313,7 +3313,7 @@ function CardioTimer({ recommendedMinutes, onSave }) {
   const reset = () => {
     setRunning(false);
     setMinutes(recommendedMinutes);
-    setRemaining(recommendedMinutes * 60);
+    setRemaining(warmupMinutes * 60);
     setDone(false);
     setCooldown(false);
     setWarmup(true);
