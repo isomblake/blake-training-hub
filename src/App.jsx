@@ -1754,7 +1754,7 @@ const MESO7_ROUTINES = {
   "Lower A": { day:"D2", sections:[
     {name:"Hamstrings + Glutes",exercises:[
       {name:"Smith Stiff-Leg Deadlift",muscles:"Hamstrings · Glutes",sets:3,reps:"8-12",targetReps:10,rest:150,wt:150,vid:"https://www.muscleandstrength.com/exercises/smith-machine-stiff-leg-deadlift.html",src:"M&S"},
-      {name:"Cable Glute Kickback",muscles:"Glutes",sets:3,reps:"12-20",targetReps:15,rest:60,wt:15,note:"Start conservatively; use a controlled range and avoid rotating the pelvis.",vid:"https://www.muscleandstrength.com/exercises/cable-glute-kickback.html",src:"M&S"}]},
+      {name:"Smith Hip Thrust",muscles:"Glutes",sets:3,reps:"8-12",targetReps:10,rest:120,wt:150,vid:"https://www.muscleandstrength.com/exercises/barbell-hip-thrust.html",src:"M&S"}]},
     {name:"Calves",exercises:[{name:"Smith Deficit Calf Raise",muscles:"Calves",sets:3,reps:"10-20",targetReps:15,rest:60,wt:140,noAutoLoadIncrease:true,note:"Keep only if pain-free and not worse later or the next morning",vid:"https://www.muscleandstrength.com/exercises/smith-machine-calf-raise.html",src:"M&S"}]},
     {name:"Core + Delts",exercises:[
       {name:"Cable Crunch (Kneeling)",muscles:"Abs",sets:3,reps:"15-25",targetReps:20,rest:60,wt:90,vid:"https://www.muscleandstrength.com/exercises/cable-crunch.html",src:"M&S"},
@@ -1773,7 +1773,7 @@ const MESO7_ROUTINES = {
   "Lower B": { day:"D4", sections:[
     {name:"Hamstrings + Glutes",exercises:[
       {name:"Barbell RDL",muscles:"Hamstrings · Glutes",sets:3,reps:"8-12",targetReps:10,rest:150,wt:135,vid:"https://www.youtube.com/watch?v=_oyxCn2iSjU",src:"YouTube"},
-      {name:"Smith Hip Thrust",muscles:"Glutes",sets:3,reps:"8-12",targetReps:10,rest:120,wt:150,vid:"https://www.muscleandstrength.com/exercises/barbell-hip-thrust.html",src:"M&S"}]},
+      {name:"Cable Glute Kickback",muscles:"Glutes",sets:3,reps:"12-20",targetReps:15,rest:60,wt:15,note:"Start conservatively; use a controlled range and avoid rotating the pelvis.",vid:"https://www.muscleandstrength.com/exercises/cable-glute-kickback.html",src:"M&S"}]},
     {name:"Calves",exercises:[{name:"Smith Deficit Calf Raise",muscles:"Calves",sets:3,reps:"10-20",targetReps:15,rest:60,wt:140,noAutoLoadIncrease:true,note:"Keep only if pain-free and not worse later or the next morning",vid:"https://www.muscleandstrength.com/exercises/smith-machine-calf-raise.html",src:"M&S"}]},
     {name:"Core + Delts",exercises:[
       {name:"Hanging Straight-Leg Raise",muscles:"Abs",sets:3,reps:"8-15",targetReps:10,rest:60,wt:null,bodyweight:true,vid:"https://www.muscleandstrength.com/exercises/hanging-leg-raise.html",src:"M&S"},
