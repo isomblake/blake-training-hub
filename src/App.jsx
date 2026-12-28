@@ -3161,12 +3161,15 @@ function WarmupTimer() {
 
 function CardioTimer({ recommendedMinutes, onSave }) {
   const [minutes, setMinutes] = useState(recommendedMinutes);
-  const [remaining, setRemaining] = useState(recommendedMinutes * 60);
+  const [remaining, setRemaining] = useState(300);
   const [running, setRunning] = useState(false);
   const [done, setDone] = useState(false);
   const [cooldown, setCooldown] = useState(false);
   const [countUpSeconds, setCountUpSeconds] = useState(0);
   const [workingDurationSeconds, setWorkingDurationSeconds] = useState(0);
+  const [warmup, setWarmup] = useState(true);
+  const [warmupMinutes] = useState(5);
+  const workingSegmentsRef = useRef([]);
   const [distance, setDistance] = useState("");
   const [inclineDraft, setInclineDraft] = useState("0");
   const [activeIncline, setActiveIncline] = useState(0);
@@ -3183,13 +3186,18 @@ function CardioTimer({ recommendedMinutes, onSave }) {
     const active = activeSegmentRef.current;
     if (!active) return;
     const durationMs = Math.max(0, at - active.startedAt);
-    if (durationMs > 0) segmentsRef.current.push({ incline_pct: active.incline, duration_ms: durationMs });
+    if (durationMs > 0) {
+      const segment = { incline_pct: active.incline, duration_ms: durationMs };
+      segmentsRef.current.push(segment);
+      if (active.phase === "working") workingSegmentsRef.current.push(segment);
+    }
     activeSegmentRef.current = null;
   };
 
   const clearSessionMetrics = () => {
     activeSegmentRef.current = null;
     segmentsRef.current = [];
+    workingSegmentsRef.current = [];
     hasStartedRef.current = false;
     setDistance("");
     setInclineDraft("0");
@@ -3201,9 +3209,10 @@ function CardioTimer({ recommendedMinutes, onSave }) {
   useEffect(() => {
     if (running) return;
     setMinutes(recommendedMinutes);
-    setRemaining(recommendedMinutes * 60);
+    setRemaining(warmupMinutes * 60);
     setDone(false);
     setCooldown(false);
+    setWarmup(true);
     setCountUpSeconds(0);
     endAtRef.current = null;
     countUpStartedAtRef.current = null;
@@ -3223,11 +3232,18 @@ function CardioTimer({ recommendedMinutes, onSave }) {
       }
       const next = Math.max(0, Math.ceil((endAtRef.current - now) / 1000));
       setRemaining(next);
-      if (next === 0) {
+      if (next === 0 && warmup) {
+        const warmupEndedAt = endAtRef.current;
+        closeInclineSegment(warmupEndedAt);
+        setWarmup(false);
+        endAtRef.current = warmupEndedAt + minutes * 60000;
+        activeSegmentRef.current = { incline: activeIncline, startedAt: warmupEndedAt, phase: "working" };
+        setRemaining(minutes * 60);
+      } else if (next === 0) {
         const targetReachedAt = endAtRef.current;
         closeInclineSegment(targetReachedAt);
-        setWorkingDurationSeconds(Math.round(segmentsRef.current.reduce((sum, segment) => sum + segment.duration_ms, 0) / 1000));
-        activeSegmentRef.current = { incline: activeIncline, startedAt: targetReachedAt };
+        setWorkingDurationSeconds(Math.round(workingSegmentsRef.current.reduce((sum, segment) => sum + segment.duration_ms, 0) / 1000));
+        activeSegmentRef.current = { incline: activeIncline, startedAt: targetReachedAt, phase: "cooldown" };
         countUpStartedAtRef.current = targetReachedAt;
         setCountUpSeconds(0);
         setCooldown(true);
@@ -3235,7 +3251,7 @@ function CardioTimer({ recommendedMinutes, onSave }) {
       }
     }, 250);
     return () => clearInterval(interval);
-  }, [running, cooldown, activeIncline]);
+  }, [running, cooldown, warmup, minutes, activeIncline]);
 
   const adjustMinutes = delta => {
     if (running || done || cooldown) return;
@@ -3248,16 +3264,17 @@ function CardioTimer({ recommendedMinutes, onSave }) {
   const startOrResume = () => {
     if (done) {
       setMinutes(recommendedMinutes);
-      setRemaining(recommendedMinutes * 60);
+      setRemaining(warmupMinutes * 60);
       setDone(false);
       setCooldown(false);
+      setWarmup(true);
       setCountUpSeconds(0);
       clearSessionMetrics();
       alertedRef.current = false;
       const now = Date.now();
-      endAtRef.current = now + recommendedMinutes * 60000;
+      endAtRef.current = now + warmupMinutes * 60000;
       countUpStartedAtRef.current = null;
-      activeSegmentRef.current = { incline: 0, startedAt: now };
+      activeSegmentRef.current = { incline: activeIncline, startedAt: now, phase: "warmup" };
       hasStartedRef.current = true;
       setRunning(true);
       return;
@@ -3265,16 +3282,17 @@ function CardioTimer({ recommendedMinutes, onSave }) {
     const now = Date.now();
     if (cooldown) {
       countUpStartedAtRef.current = now - countUpSeconds * 1000;
-      activeSegmentRef.current = { incline: activeIncline, startedAt: now };
+      activeSegmentRef.current = { incline: activeIncline, startedAt: now, phase: "cooldown" };
       setRunning(true);
       return;
     }
     if (!hasStartedRef.current) {
       segmentsRef.current = [];
-      activeSegmentRef.current = { incline: activeIncline, startedAt: now };
+      workingSegmentsRef.current = [];
+      activeSegmentRef.current = { incline: activeIncline, startedAt: now, phase: warmup ? "warmup" : "working" };
       hasStartedRef.current = true;
     } else {
-      activeSegmentRef.current = { incline: activeIncline, startedAt: now };
+      activeSegmentRef.current = { incline: activeIncline, startedAt: now, phase: warmup ? "warmup" : "working" };
     }
     endAtRef.current = now + remaining * 1000;
     setRunning(true);
@@ -3298,6 +3316,7 @@ function CardioTimer({ recommendedMinutes, onSave }) {
     setRemaining(recommendedMinutes * 60);
     setDone(false);
     setCooldown(false);
+    setWarmup(true);
     setCountUpSeconds(0);
     endAtRef.current = null;
     countUpStartedAtRef.current = null;
@@ -3328,7 +3347,7 @@ function CardioTimer({ recommendedMinutes, onSave }) {
     const now = Date.now();
     if (running) {
       closeInclineSegment(now);
-      activeSegmentRef.current = { incline: next, startedAt: now };
+      activeSegmentRef.current = { incline: next, startedAt: now, phase: cooldown ? "cooldown" : warmup ? "warmup" : "working" };
     }
     setActiveIncline(next);
   };
@@ -3342,7 +3361,7 @@ function CardioTimer({ recommendedMinutes, onSave }) {
       closeInclineSegment(now);
       activeSegmentRef.current = { incline: activeIncline, startedAt: now };
     }
-    setWorkingDurationSeconds(Math.round(segmentsRef.current.reduce((sum, segment) => sum + segment.duration_ms, 0) / 1000));
+    setWorkingDurationSeconds(Math.round(workingSegmentsRef.current.reduce((sum, segment) => sum + segment.duration_ms, 0) / 1000));
     countUpStartedAtRef.current = now;
     setCountUpSeconds(0);
     setCooldown(true);
@@ -3354,7 +3373,7 @@ function CardioTimer({ recommendedMinutes, onSave }) {
     ? completedSegments.reduce((sum, segment) => sum + segment.incline_pct * segment.duration_ms, 0) / totalTrackedMs
     : 0;
   const durationSeconds = Math.round(totalTrackedMs / 1000);
-  const activeDurationForSpeed = cooldown || done ? (workingDurationSeconds || durationSeconds) : durationSeconds;
+  const activeDurationForSpeed = cooldown || done ? workingDurationSeconds : 0;
   const activeAverageSpeed = activeDurationForSpeed > 0 && Number(distance) > 0 ? Number(distance) / (activeDurationForSpeed / 3600) : null;
   const overallAverageSpeed = durationSeconds > 0 && Number(distance) > 0 ? Number(distance) / (durationSeconds / 3600) : null;
   const display = value => `${Math.floor(value / 60)}:${String(value % 60).padStart(2, "0")}`;
@@ -3384,7 +3403,8 @@ function CardioTimer({ recommendedMinutes, onSave }) {
 
   return (
     <div style={{ background:C.card, border:`1px solid ${C.bdr}`, borderRadius:14, padding:16, marginTop:10 }}>
-      <div style={{ fontSize:11, color:C.mut, fontWeight:700, letterSpacing:1, textTransform:"uppercase" }}>Working cardio</div>
+      <div style={{ fontSize:11, color:C.mut, fontWeight:700, letterSpacing:1, textTransform:"uppercase" }}>{warmup ? "Warm-up" : cooldown ? "Cool down" : "Working cardio"}</div>
+      {!hasStartedRef.current && !done && <div style={{ color:C.mut, fontSize:10, textAlign:"center", marginTop:5 }}>Optional 5-minute warm-up before your working interval.</div>}
       <div style={{ display:"flex", alignItems:"center", justifyContent:"center", gap:12, margin:"14px 0" }}>
         <button onClick={() => adjustMinutes(-5)} disabled={running || done || minutes <= 5}
           style={{ width:42, height:42, borderRadius:9, border:`1px solid ${C.bdr}`, background:"transparent", color:C.txt, fontSize:22, cursor:"pointer", opacity:running || done || minutes <= 5?0.4:1 }}>−</button>
@@ -3396,7 +3416,7 @@ function CardioTimer({ recommendedMinutes, onSave }) {
           style={{ width:42, height:42, borderRadius:9, border:`1px solid ${C.bdr}`, background:"transparent", color:C.txt, fontSize:22, cursor:"pointer", opacity:running || done || minutes >= 60?0.4:1 }}>+</button>
       </div>
       <div style={{ textAlign:"center", fontSize:54, lineHeight:1.2, fontWeight:800, fontVariantNumeric:"tabular-nums", color:done?C.grn:cooldown?C.teal:C.txt }}>{display(cooldown ? countUpSeconds : remaining)}</div>
-      <div style={{ textAlign:"center", color:C.mut, fontSize:10, marginTop:2 }}>{done ? "Session finished" : cooldown ? "Cool down · elapsed time" : "Time remaining"}</div>
+      <div style={{ textAlign:"center", color:C.mut, fontSize:10, marginTop:2 }}>{done ? "Session finished" : cooldown ? "Cool down · elapsed time" : warmup ? "Warm-up · time remaining" : "Working interval · time remaining"}</div>
       <div style={{ height:6, borderRadius:6, background:C.bdr, overflow:"hidden", margin:"14px 4px 18px" }}>
         <div style={{ width:`${progress}%`, height:"100%", background:C.teal, transition:"width 250ms linear" }} />
       </div>
@@ -3406,7 +3426,8 @@ function CardioTimer({ recommendedMinutes, onSave }) {
       </div>
       {(running || (hasStartedRef.current && !done)) && (
         <div style={{ display:"flex", gap:8, marginTop:8 }}>
-          {!cooldown && <button onClick={startCooldown} style={{ flex:1, padding:11, border:`1px solid ${C.teal}`, borderRadius:9, background:C.teal+"11", color:C.teal, fontSize:12, fontWeight:800, cursor:"pointer" }}>Cool Down</button>}
+          {warmup && <button onClick={() => { const now = Date.now(); if (running) closeInclineSegment(now); setWarmup(false); setRemaining(minutes * 60); endAtRef.current = now + minutes * 60000; activeSegmentRef.current = { incline: activeIncline, startedAt: now, phase: "working" }; setRunning(true); }} style={{ flex:1, padding:11, border:`1px solid ${C.teal}`, borderRadius:9, background:C.teal+"11", color:C.teal, fontSize:12, fontWeight:800, cursor:"pointer" }}>Skip Warm-Up</button>}
+          {!cooldown && !warmup && <button onClick={startCooldown} style={{ flex:1, padding:11, border:`1px solid ${C.teal}`, borderRadius:9, background:C.teal+"11", color:C.teal, fontSize:12, fontWeight:800, cursor:"pointer" }}>Cool Down</button>}
           <button onClick={finishSession} style={{ flex:1, padding:11, border:`1px solid ${C.org}`, borderRadius:9, background:"transparent", color:C.org, fontSize:12, fontWeight:800, cursor:"pointer" }}>Finish Session</button>
         </div>
       )}
