@@ -14,7 +14,8 @@ const TABS = [
   { id: "strength", label: "Strength" },
   { id: "volume", label: "Volume" },
   { id: "longevity", label: "Longevity" },
-  { id: "body", label: "Body & health" }
+  { id: "body", label: "Body & health" },
+  { id: "consistency", label: "Consistency" }
 ];
 
 const MUSCLE_LABELS = {
@@ -857,6 +858,69 @@ function LongevityView(props) {
   );
 }
 
+function ConsistencyView(props) {
+  const today = new Date();
+  const todayKey = toLocalDateString(today);
+  const monday = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+  const weekStartKey = toLocalDateString(monday);
+  const cardio = props.cardioSessions || [];
+  const cardioThisWeek = cardio.filter(function(item) { return item.date >= weekStartKey && item.date <= todayKey; }).length;
+  const activityByDate = {};
+  (props.sessions || []).filter(function(item) { return item.status === "completed"; }).forEach(function(item) {
+    const key = String(item.date || "").slice(0, 10);
+    if (!key) return;
+    if (!activityByDate[key]) activityByDate[key] = { lifting: 0, cardio: 0 };
+    activityByDate[key].lifting += 1;
+  });
+  cardio.forEach(function(item) {
+    const key = String(item.date || "").slice(0, 10);
+    if (!key) return;
+    if (!activityByDate[key]) activityByDate[key] = { lifting: 0, cardio: 0 };
+    activityByDate[key].cardio += 1;
+  });
+  const days = Array.from({ length: 14 }, function(_, index) {
+    const date = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+    date.setDate(date.getDate() - (13 - index));
+    const key = toLocalDateString(date);
+    return Object.assign({ key: key, label: date.toLocaleDateString(undefined, { weekday: "short", month: "numeric", day: "numeric" }) }, activityByDate[key] || { lifting: 0, cardio: 0 });
+  });
+  return (
+    <div className="ad-view">
+      <div className="ad-section-intro">
+        <div><span className="ad-eyebrow">BUILD THE HABIT</span><h3>Training consistency</h3></div>
+        <div className="ad-muted-note">A combined view of completed lifting and saved cardio sessions.</div>
+      </div>
+      <div className="ad-panel" style={{ padding: 18, marginBottom: 14 }}>
+        <div className="ad-eyebrow">WEEKLY CARDIO TARGET</div>
+        <div style={{ display: "flex", alignItems: "baseline", gap: 8, marginTop: 6 }}>
+          <strong style={{ fontSize: 32 }}>{Math.min(cardioThisWeek, 3)}/3</strong>
+          <span className="ad-muted-note">sessions completed this week</span>
+        </div>
+        <div style={{ height: 7, background: "var(--ad-border, #30343b)", borderRadius: 8, overflow: "hidden", marginTop: 10 }}>
+          <div style={{ height: "100%", width: Math.min(100, cardioThisWeek / 3 * 100) + "%", background: "var(--ad-accent, #55bdb2)" }} />
+        </div>
+        <div className="ad-muted-note" style={{ marginTop: 8 }}>Counts saved cardio sessions from Monday through today. Future days are not counted as missed.</div>
+      </div>
+      <div className="ad-panel" style={{ padding: 18 }}>
+        <div className="ad-panel-heading">Training calendar · last 14 days</div>
+        {days.map(function(day) {
+          return (
+            <div key={day.key} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, borderTop: "1px solid var(--ad-border, #30343b)", padding: "9px 0" }}>
+              <span>{day.label}</span>
+              <div style={{ display: "flex", gap: 6 }}>
+                {day.lifting > 0 ? <span style={{ color: "var(--ad-cyan)", border: "1px solid var(--ad-border)", borderRadius: 6, padding: "3px 7px", fontSize: 10 }}>Lifting{day.lifting > 1 ? " ×" + day.lifting : ""}</span> : null}
+                {day.cardio > 0 ? <span style={{ color: "var(--ad-lime)", border: "1px solid var(--ad-border)", borderRadius: 6, padding: "3px 7px", fontSize: 10 }}>Cardio{day.cardio > 1 ? " ×" + day.cardio : ""}</span> : null}
+                {!day.lifting && !day.cardio ? <span className="ad-muted-note">—</span> : null}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function BodyHealthView(props) {
   const body = props.bodyComp;
   const health = props.healthDaily;
@@ -934,6 +998,7 @@ export default function AnalyticsDashboard() {
   const [landmarks, setLandmarks] = useState([]);
   const [bodyComp, setBodyComp] = useState([]);
   const [healthDaily, setHealthDaily] = useState([]);
+  const [cardioSessions, setCardioSessions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
 
@@ -948,19 +1013,22 @@ export default function AnalyticsDashboard() {
             .limit(1000),
           supabase.from("volume_landmarks").select("*"),
           supabase.from("body_comp").select("*").order("date", { ascending: true }).limit(1000),
-          supabase.from("health_daily").select("*").order("date", { ascending: true }).limit(1500)
+          supabase.from("health_daily").select("*").order("date", { ascending: true }).limit(1500),
+          supabase.from("cardio_sessions").select("id, date, duration_seconds, distance_miles, average_incline_pct, created_at").order("date", { ascending: false }).limit(1000)
         ]);
         if (!active) return;
         const sessionResult = results[0];
         const landmarkResult = results[1];
         const bodyResult = results[2];
         const healthResult = results[3];
+        const cardioResult = results[4];
         if (sessionResult.error) throw sessionResult.error;
         setRawSessions(sessionResult.data || []);
         setLandmarks(landmarkResult.error ? [] : landmarkResult.data || []);
         setBodyComp(bodyResult.error ? [] : bodyResult.data || []);
         setHealthDaily(healthResult.error ? [] : healthResult.data || []);
-        const optionalErrors = [landmarkResult.error, bodyResult.error, healthResult.error].filter(Boolean);
+        setCardioSessions(cardioResult.error ? [] : cardioResult.data || []);
+        const optionalErrors = [landmarkResult.error, bodyResult.error, healthResult.error, cardioResult.error].filter(Boolean);
         if (optionalErrors.length) {
           setLoadError("Some optional analytics sources could not be loaded. Training history is still available.");
         }
@@ -1121,6 +1189,7 @@ export default function AnalyticsDashboard() {
           {activeTab === "volume" ? <VolumeView allSessions={allSessions} rangeSessions={rangeSessions} landmarks={landmarks} /> : null}
           {activeTab === "longevity" ? <LongevityView allSessions={allSessions} summary={allTimeSummary} /> : null}
           {activeTab === "body" ? <BodyHealthView bodyComp={bodyComp} healthDaily={healthDaily} /> : null}
+          {activeTab === "consistency" ? <ConsistencyView sessions={rawSessions} cardioSessions={cardioSessions} /> : null}
         </>
       )}
       <div className="ad-data-foot">

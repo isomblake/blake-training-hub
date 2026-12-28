@@ -1,6 +1,12 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { supabase } from "./supabaseClient";
 import AnalyticsDashboard from "./AnalyticsDashboard";
+
+ // Preview deployments share production Supabase credentials. Keep preview sessions
+ // read-only: do not run migrations, create workout sessions, or refresh push records.
+const IS_VERCEL_PREVIEW = typeof window !== "undefined" &&
+  window.location.hostname.endsWith("-isomblake-7056s-projects.vercel.app") &&
+  window.location.hostname !== "blake-training-hub.vercel.app";
 const { getNextHistorySetNumber, getWorkoutSessionKey, isSessionFinishing, getSetSaveKey, getResumableSessions, selectBestWorkoutSession, getStartupRecoverySelection, finishSessionAfterSetSaves } = require("./workoutSessionIntegrity.js");
 
 // === SOUND SYSTEM ===
@@ -94,7 +100,7 @@ const VAPID_PUBLIC_KEY = "BJWYcIo0sRyX_IJ-ydcbh1_mq-U0STuQvqWUvQFE45c_y0Jxg--291
 
 // Auto-register service worker on page load so it's ready for push
 let _swRegistration = null;
-if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+if (!IS_VERCEL_PREVIEW && typeof window !== 'undefined' && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('/sw.js')
       .then(reg => {
@@ -195,6 +201,7 @@ async function subscribeToPush(reg) {
 }
 
 async function requestNotifPermission() {
+  if (IS_VERCEL_PREVIEW) return false;
   console.log("PUSH: requestNotifPermission called");
   if (!("Notification" in window)) { console.log("PUSH: Notification API not available"); return false; }
   if (Notification.permission === "granted") {
@@ -1020,6 +1027,62 @@ function getExerciseLoadRecommendation(ex, perf, targetWeek, wkData, mesoPrefix,
   let adjusted, note, repsAdj = null;
   const targetRir = perf.rir ? parseInt(perf.rir) : null;
   const rirDiff = perf.avgRir != null && targetRir != null ? Number(perf.avgRir) - targetRir : null;
+
+  // Meso 7 progression is performance-led. Require complete set-by-set reps and
+  // RIR data before advancing; averages or missing effort ratings cannot trigger progression.
+  if (mesoPrefix === "Meso 7") {
+    const hold = Math.max(0, Math.round(avgWt / minStep) * minStep);
+    const setReps = Array.isArray(perf.setReps) ? perf.setReps.map(Number) : [];
+    const setRirs = Array.isArray(perf.setRirs) ? perf.setRirs.map(v => v == null || v === "" ? NaN : Number(v)) : [];
+    const expectedSets = Number(ex.sets) || 0;
+    const completeSets = expectedSets > 0 && setReps.length === expectedSets && setRirs.length === expectedSets;
+    const validSetData = completeSets &&
+      setReps.every(v => Number.isFinite(v) && v > 0) &&
+      setRirs.every(v => Number.isFinite(v) && v >= 0 && v <= 10);
+    const [minReps, maxReps] = getRepRangeBounds(ex.reps);
+    const targetRir = parseRirTarget(wkData.rir);
+    const rirComfortable = validSetData && targetRir != null &&
+      setRirs.every(v => v >= targetRir - 0.5);
+    const rirTooLow = validSetData && targetRir != null &&
+      setRirs.some(v => v <= targetRir - 2);
+    const anySetBelowFloor = setReps.some(v => Number.isFinite(v) && v < minReps);
+    const allSetsAtCeiling = validSetData && setReps.every(v => v >= maxReps);
+
+    if (ex.noAutoLoadIncrease) {
+      return { weight: hold, targetReps: null, note: "Knee-sensitive lift: automatic load increases are disabled; only progress manually when pain-free and symptoms remain stable the next morning", smartTarget: hold !== baseTarget ? hold : null, smartTargetReps: null };
+    }
+    if (!validSetData) {
+      return { weight: hold, targetReps: null, note: "Hold progression — log reps and RIR for every set before an automatic increase", smartTarget: hold !== baseTarget ? hold : null, smartTargetReps: null };
+    }
+    if (anySetBelowFloor || rirTooLow) {
+      return { weight: hold, targetReps: null, note: anySetBelowFloor
+        ? `Hold load — at least one set fell below the ${minReps}-rep floor`
+        : `Hold load — at least one set was materially below the ${wkData.rir} effort target`,
+        smartTarget: hold !== baseTarget ? hold : null, smartTargetReps: null };
+    }
+    if (ex.rest >= 120) {
+      if (allSetsAtCeiling && rirComfortable) {
+        const increased = hold + minStep;
+        return { weight: increased, targetReps: minReps, note: `Load-led progression — all ${expectedSets} sets reached ${maxReps} reps with RIR on target`, smartTarget: increased !== baseTarget ? increased : null, smartTargetReps: minReps };
+      }
+      return { weight: hold, targetReps: null, note: "Hold load; build consistent reps across all sets before increasing weight", smartTarget: hold !== baseTarget ? hold : null, smartTargetReps: null };
+    }
+    const priorTarget = Number(perf.targetReps);
+    const currentTarget = Number.isFinite(priorTarget)
+      ? Math.max(minReps, Math.min(maxReps, Math.round(priorTarget)))
+      : Math.max(minReps, Math.min(maxReps, Number(ex.targetReps) || minReps));
+    const nextTarget = Math.min(maxReps, currentTarget + (maxReps >= 20 ? 2 : 1));
+    const allSetsAtTarget = setReps.every(v => v >= currentTarget);
+    if (allSetsAtTarget && rirComfortable && currentTarget < maxReps) {
+      return { weight: hold, targetReps: nextTarget, note: `Rep-led progression — all sets met ${currentTarget} reps with RIR on target`, smartTarget: hold !== baseTarget ? hold : null, smartTargetReps: nextTarget };
+    }
+    if (allSetsAtCeiling && rirComfortable) {
+      const increased = hold + minStep;
+      return { weight: increased, targetReps: minReps, note: `Load increased after all sets reached ${maxReps} reps with RIR on target`, smartTarget: increased !== baseTarget ? increased : null, smartTargetReps: minReps };
+    }
+    return { weight: hold, targetReps: currentTarget, note: "Hold load and meet the current rep target consistently at the prescribed effort", smartTarget: hold !== baseTarget ? hold : null, smartTargetReps: currentTarget };
+  }
+
   const weeklyAdd = wkData[getExCategory(ex.name, ex.rest)] || 0;
   if (avgReps < minReps) {
     const gap = minReps - avgReps;
@@ -1675,6 +1738,56 @@ const SCULPTED_DELOAD_WEEKS = [
   { rir: "4+ RIR", note: "W9 DELOAD · 2 sets · 50% weight · learn Meso 1 moves", smith: 0, cable: 0, iso: 0, deload: true, preDeloaded: true },
 ];
 
+
+const MESO7_ROUTINES = {
+  "Upper A": { day:"D1", sections:[
+    {name:"Chest",exercises:[{name:"Smith Flat Bench Press",muscles:"Chest",sets:5,reps:"8-12",targetReps:10,rest:150,wt:125,vid:"https://www.muscleandstrength.com/exercises/smith-machine-bench-press.html",src:"M&S"}]},
+    {name:"Back",exercises:[{name:"Cable Lat Pulldown (Close)",muscles:"Lats",sets:5,reps:"8-12",targetReps:10,rest:150,wt:190,vid:"https://www.muscleandstrength.com/exercises/close-grip-pull-down.html",src:"M&S"}]},
+    {name:"Shoulders",exercises:[
+      {name:"DB Lateral Raise",muscles:"Side Delts",sets:4,reps:"12-20",targetReps:15,rest:60,wt:12.5,vid:"https://www.youtube.com/watch?v=4hTUCDUQaNA",src:"YouTube"},
+      {name:"Cable Face Pull (Rope)",muscles:"Rear Delts · Upper Back",sets:4,reps:"12-20",targetReps:15,rest:60,wt:75,vid:"https://www.muscleandstrength.com/exercises/cable-face-pull",src:"M&S"}]},
+    {name:"Arms",exercises:[
+      {name:"Cable EZ Bar Curl",muscles:"Biceps",sets:4,reps:"10-15",targetReps:12,rest:90,wt:55,vid:"https://www.muscleandstrength.com/exercises/cable-curl.html",src:"M&S"},
+      {name:"Cable OH Tricep Extension",muscles:"Triceps",sets:4,reps:"10-15",targetReps:12,rest:90,wt:47.5,vid:"https://www.muscleandstrength.com/exercises/standing-low-pulley-overhead-tricep-extension-(rope-extension).html",src:"M&S"}]}
+  ]},
+  "Lower A": { day:"D2", sections:[
+    {name:"Hamstrings + Glutes",exercises:[
+      {name:"Smith Stiff-Leg Deadlift",muscles:"Hamstrings · Glutes",sets:3,reps:"8-12",targetReps:10,rest:150,wt:150,vid:"https://www.muscleandstrength.com/exercises/smith-machine-stiff-leg-deadlift.html",src:"M&S"},
+      {name:"Smith Hip Thrust",muscles:"Glutes",sets:3,reps:"8-12",targetReps:10,rest:120,wt:150,vid:"https://www.muscleandstrength.com/exercises/barbell-hip-thrust.html",src:"M&S"}]},
+    {name:"Calves",exercises:[{name:"Smith Deficit Calf Raise",muscles:"Calves",sets:3,reps:"10-20",targetReps:15,rest:60,wt:140,noAutoLoadIncrease:true,note:"Keep only if pain-free and not worse later or the next morning",vid:"https://www.muscleandstrength.com/exercises/smith-machine-calf-raise.html",src:"M&S"}]},
+    {name:"Core + Delts",exercises:[
+      {name:"Cable Crunch (Kneeling)",muscles:"Abs",sets:3,reps:"15-25",targetReps:20,rest:60,wt:90,vid:"https://www.muscleandstrength.com/exercises/cable-crunch.html",src:"M&S"},
+      {name:"Cable Upright Row",muscles:"Side Delts · Traps",sets:3,reps:"12-20",targetReps:15,rest:60,wt:52.5,note:"Use a comfortable grip and range; stop below shoulder height",vid:"https://www.muscleandstrength.com/exercises/cable-upright-row.html",src:"M&S"}]}
+  ]},
+  "Upper B": { day:"D3", sections:[
+    {name:"Chest",exercises:[{name:"Smith Incline Press",muscles:"Upper Chest",sets:5,reps:"8-12",targetReps:10,rest:150,wt:105,vid:"https://www.muscleandstrength.com/exercises/incline-smith-machine-bench-press.html",src:"M&S"}]},
+    {name:"Back",exercises:[{name:"Seated Cable Row (Neutral)",muscles:"Upper Back · Lats",sets:5,reps:"8-12",targetReps:10,rest:150,wt:185,vid:"https://www.muscleandstrength.com/exercises/seated-row.html",src:"M&S"}]},
+    {name:"Shoulders",exercises:[
+      {name:"Cable Cross-Body Lateral",muscles:"Side Delts",sets:4,reps:"12-20",targetReps:15,rest:60,wt:12.5,vid:"https://www.muscleandstrength.com/exercises/one-arm-cable-lateral-raise.html",src:"M&S"},
+      {name:"Cable Rear Delt Fly",muscles:"Rear Delts",sets:4,reps:"12-20",targetReps:15,rest:60,wt:7.5,note:"Build clean reps before increasing the stack",vid:"https://www.muscleandstrength.com/exercises/standing-cable-flys.html",src:"M&S"}]},
+    {name:"Arms",exercises:[
+      {name:"Cable Bayesian Curl",muscles:"Biceps",sets:4,reps:"10-15",targetReps:12,rest:90,wt:27.5,vid:"https://barbend.com/bayesian-curl/",src:"BarBend"},
+      {name:"Cable Pushdown (Bar)",muscles:"Triceps",sets:4,reps:"10-15",targetReps:12,rest:90,wt:77.5,vid:"https://www.muscleandstrength.com/exercises/tricep-extension.html",src:"M&S"}]}
+  ]},
+  "Lower B": { day:"D4", sections:[
+    {name:"Hamstrings + Glutes",exercises:[
+      {name:"Barbell RDL",muscles:"Hamstrings · Glutes",sets:3,reps:"8-12",targetReps:10,rest:150,wt:135,vid:"https://www.youtube.com/watch?v=_oyxCn2iSjU",src:"YouTube"},
+      {name:"Smith Hip Thrust",muscles:"Glutes",sets:3,reps:"8-12",targetReps:10,rest:120,wt:150,vid:"https://www.muscleandstrength.com/exercises/barbell-hip-thrust.html",src:"M&S"}]},
+    {name:"Calves",exercises:[{name:"Smith Deficit Calf Raise",muscles:"Calves",sets:3,reps:"10-20",targetReps:15,rest:60,wt:140,noAutoLoadIncrease:true,note:"Keep only if pain-free and not worse later or the next morning",vid:"https://www.muscleandstrength.com/exercises/smith-machine-calf-raise.html",src:"M&S"}]},
+    {name:"Core + Delts",exercises:[
+      {name:"Hanging Straight-Leg Raise",muscles:"Abs",sets:3,reps:"8-15",targetReps:10,rest:60,wt:null,bodyweight:true,vid:"https://www.muscleandstrength.com/exercises/hanging-leg-raise.html",src:"M&S"},
+      {name:"Cable Upright Row",muscles:"Side Delts · Traps",sets:3,reps:"12-20",targetReps:15,rest:60,wt:50,note:"Use a comfortable grip and range; stop below shoulder height",vid:"https://www.muscleandstrength.com/exercises/cable-upright-row.html",src:"M&S"}]}
+  ]}
+};
+const MESO7_WEEKS = [
+  {rir:"3–4 RIR",note:"W1 · Re-establish working loads and confirm knee tolerance",smith:0,cable:0,iso:0,deload:false},
+  {rir:"3 RIR",note:"W2 · Add reps first; increase load only when performance supports it",smith:2.5,cable:2.5,iso:0,deload:false},
+  {rir:"2–3 RIR",note:"W3 · Progress stable lifts without chasing fatigue",smith:5,cable:2.5,iso:2.5,deload:false},
+  {rir:"2 RIR",note:"W4 · Continue controlled progression; no forced reps",smith:5,cable:5,iso:2.5,deload:false},
+  {rir:"1–2 RIR",note:"W5 · Final accumulation week; stop short of failure",smith:5,cable:5,iso:2.5,deload:false},
+  {rir:"4–5+ RIR",note:"DELOAD · 2 sets per exercise · about 50% recent working load · recover",smith:0,cable:0,iso:0,deload:true}
+];
+
 const MESOCYCLES = [
   {
     id: "sculpted-strength",
@@ -1728,6 +1841,11 @@ const MESOCYCLES = [
     id: "rp-meso-6", name: "RP Meso 6", shortName: "Meso 6",
     startDate: "2026-11-23", endDate: "2026-12-27", weeks: MESO6_WEEKS,
     routines: MESO6_ROUTINES, note: "Four accumulation weeks · Nov 23–Dec 20 · complete rest Dec 21–27 for Pittsburgh travel · cardio 25–30 min twice weekly",
+  },
+  {
+    id: "rp-meso-7", name: "RP Meso 7", shortName: "Meso 7",
+    startDate: "2026-12-28", endDate: "2027-02-07", weeks: MESO7_WEEKS,
+    routines: MESO7_ROUTINES, note: "Five accumulation weeks plus deload · Dec 28–Feb 7 · no squats or leg extensions · cardio 3 times weekly",
   },
 ];
 
@@ -2247,7 +2365,7 @@ function RestTimer({ seconds, exName, setNum, totalSets, onDone, nextSetInfo, on
   );
 }
 
-function saveSessionPerformance(allSets, sessionKey, weekNumber, rir, mesoPrefix) {
+function saveSessionPerformance(allSets, sessionKey, weekNumber, rir, mesoPrefix, skippedExercises = {}) {
   if (!mesoPrefix) return;
   const perfKey = 'training-hub-perf-' + mesoPrefix.replace(/\s+/g, '-');
   let perf = {};
@@ -2255,6 +2373,8 @@ function saveSessionPerformance(allSets, sessionKey, weekNumber, rir, mesoPrefix
   Object.entries(allSets).forEach(([key, sets]) => {
     if (!key.startsWith(sessionKey + '|')) return;
     const exName = key.slice(sessionKey.length + 1);
+    // A skipped exercise must not feed partial sets into future load recommendations.
+    if (skippedExercises[`${sessionKey}|${exName}`]) return;
     const setArr = Object.values(sets);
     if (setArr.length === 0) return;
     const avgWt = setArr.reduce((a, s) => a + (parseFloat(s.wt) || 0), 0) / setArr.length;
@@ -2268,13 +2388,14 @@ function saveSessionPerformance(allSets, sessionKey, weekNumber, rir, mesoPrefix
     const lastRir = setsWithRir.length > 0 ? setsWithRir[setsWithRir.length - 1].rir : null;
     const targets = setArr.map(s => Number(s.targetReps)).filter(n => Number.isFinite(n) && n > 0);
     const targetReps = targets.length ? Math.round(targets.reduce((a, b) => a + b, 0) / targets.length) : null;
-    const setReps = setArr.map(s => Number.parseInt(s.reps, 10)).filter(n => Number.isFinite(n) && n > 0);
-    const entry = { avgWt, avgReps, avgWtX, avgRepsX, setReps, targetReps, weekNumber, rir, avgRir: lastRir, sessionKey };
+    const setReps = setArr.map(s => Number.parseInt(s.reps, 10));
+    const setRirs = setArr.map(s => s.rir == null || s.rir === "" ? null : Number(s.rir));
+    const entry = { avgWt, avgReps, avgWtX, avgRepsX, setReps, setRirs, targetReps, weekNumber, rir, avgRir: lastRir, sessionKey };
     const previous = perf[exName] || {};
     const history = Array.isArray(previous.history) ? previous.history : (
       previous.weekNumber != null ? [{
         avgWt: previous.avgWt, avgReps: previous.avgReps, avgWtX: previous.avgWtX,
-        avgRepsX: previous.avgRepsX, setReps: previous.setReps, targetReps: previous.targetReps, weekNumber: previous.weekNumber,
+        avgRepsX: previous.avgRepsX, setReps: previous.setReps, setRirs: previous.setRirs, targetReps: previous.targetReps, weekNumber: previous.weekNumber,
         rir: previous.rir, avgRir: previous.avgRir, sessionKey: previous.sessionKey,
       }] : []
     );
@@ -2325,7 +2446,9 @@ const ExerciseCard = React.memo(function ExerciseCard({ ex, week, weeksConfig, s
   const baseTarget = ex.wt
     ? wkData.deload
       ? (wkData.preDeloaded ? ex.wt : (deloadActualTarget ?? Math.round(ex.wt * 0.5 / minStep) * minStep))
-      : Math.round((ex.wt + weeklyAdd) / minStep) * minStep
+      : mesoPrefix === "Meso 7"
+        ? Math.round(ex.wt / minStep) * minStep
+        : Math.round((ex.wt + weeklyAdd) / minStep) * minStep
     : null;
 
   // Delegate progression to the shared recommendation function.
@@ -2547,7 +2670,7 @@ const ExerciseCard = React.memo(function ExerciseCard({ ex, week, weeksConfig, s
               .filter(([n]) => Number(n) < setNum)
               .sort((a, b) => Number(a[0]) - Number(b[0]))
               .at(-1)?.[1] || null;
-            return <SetRow key={i} setNum={setNum} isLastSet={setNum === totalSets} targetReps={smartTargetReps != null ? String(smartTargetReps) : (mesoPrefix === "Meso 5" ? String(getMeso5TargetReps(ex)) : (mesoPrefix === "Meso 6" && ex.targetReps != null ? String(ex.targetReps) : ex.reps.split("-").at(-1)))} targetWt={targetWt} lastWeight={priorSet?.wt ?? null} lastReps={priorSet?.reps ?? null} isBW={!!ex.bodyweight} bands={ex.bands} logged={logged[setNum]} onLog={logSet} onDelete={deleteSet} onRir={handleRir} />;
+            return <SetRow key={i} setNum={setNum} isLastSet={setNum === totalSets} targetReps={smartTargetReps != null ? String(smartTargetReps) : (mesoPrefix === "Meso 5" ? String(getMeso5TargetReps(ex)) : ((mesoPrefix === "Meso 6" || mesoPrefix === "Meso 7") && ex.targetReps != null ? String(ex.targetReps) : ex.reps.split("-").at(-1)))} targetWt={targetWt} lastWeight={priorSet?.wt ?? null} lastReps={priorSet?.reps ?? null} isBW={!!ex.bodyweight} bands={ex.bands} logged={logged[setNum]} onLog={logSet} onDelete={deleteSet} onRir={handleRir} />;
           })}
         </div>
       )}
@@ -3022,9 +3145,482 @@ function HistoryView({ active = false }) {
   );
 }
 
-// ============================================================
-// ANALYTICS PORTAL — isolated read-only dashboard
-// ============================================================
+
+function WarmupTimer() {
+  const [minutes, setMinutes] = useState(5);
+  const [remaining, setRemaining] = useState(5 * 60);
+  const [running, setRunning] = useState(false);
+  const [done, setDone] = useState(false);
+  const endAtRef = useRef(null);
+  const countUpStartedAtRef = useRef(null);
+  const alertedRef = useRef(false);
+  useEffect(() => {
+    if (!running) return undefined;
+    const interval = setInterval(() => {
+      const next = Math.max(0, Math.ceil((endAtRef.current - Date.now()) / 1000));
+      setRemaining(next);
+      if (next === 0) {
+        setRunning(false);
+        setDone(true);
+        if (!alertedRef.current) { alertedRef.current = true; playRestBeep(); }
+      }
+    }, 250);
+    return () => clearInterval(interval);
+  }, [running]);
+  const adjustMinutes = delta => {
+    if (running || done) return;
+    const next = Math.max(1, Math.min(15, minutes + delta));
+    if (next === minutes) return;
+    setMinutes(next);
+    setRemaining(next * 60);
+  };
+  const startOrResume = () => {
+    if (done) {
+      setRemaining(minutes * 60);
+      setDone(false);
+      alertedRef.current = false;
+      endAtRef.current = Date.now() + minutes * 60000;
+      setRunning(true);
+      return;
+    }
+    endAtRef.current = Date.now() + remaining * 1000;
+    setRunning(true);
+  };
+  const pause = () => {
+    if (endAtRef.current) setRemaining(Math.max(0, Math.ceil((endAtRef.current - Date.now()) / 1000)));
+    setRunning(false);
+  };
+  const reset = () => {
+    setRunning(false);
+    setDone(false);
+    setRemaining(minutes * 60);
+    endAtRef.current = null;
+    alertedRef.current = false;
+  };
+  const display = value => `${Math.floor(value / 60)}:${String(value % 60).padStart(2, "0")}`;
+  return (
+    <div style={{ background:C.c2, border:`1px solid ${C.bdr}`, borderRadius:10, padding:"9px 11px", marginBottom:10 }}>
+      <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", gap:10 }}>
+        <div style={{ minWidth:0 }}>
+          <div style={{ color:C.txt, fontSize:11, fontWeight:700 }}>Pre-lifting walking warm-up</div>
+          <div style={{ color:C.mut, fontSize:9, marginTop:2 }}>Flat treadmill walk · adjustable in 1-minute increments</div>
+        </div>
+        <div style={{ display:"flex", alignItems:"center", gap:6, flexShrink:0 }}>
+          <button onClick={() => adjustMinutes(-1)} disabled={running || done || minutes <= 1} style={{ padding:"5px 8px", border:`1px solid ${C.bdr}`, borderRadius:7, background:"transparent", color:C.txt, fontSize:14, opacity:running || done || minutes <= 1?0.4:1 }}>−</button>
+          <div style={{ color:C.teal, fontSize:12, fontWeight:800, minWidth:35, textAlign:"center" }}>{minutes} min</div>
+          <button onClick={() => adjustMinutes(1)} disabled={running || done || minutes >= 15} style={{ padding:"5px 8px", border:`1px solid ${C.bdr}`, borderRadius:7, background:"transparent", color:C.txt, fontSize:14, opacity:running || done || minutes >= 15?0.4:1 }}>+</button>
+        </div>
+      </div>
+      <div style={{ display:"flex", alignItems:"center", justifyContent:"center", gap:8, marginTop:8 }}>
+        <div style={{ color:done?C.grn:C.txt, fontSize:20, fontWeight:800, fontVariantNumeric:"tabular-nums", minWidth:54, textAlign:"center" }}>{display(remaining)}</div>
+        <button onClick={running?pause:startOrResume} style={{ padding:"6px 12px", border:0, borderRadius:7, background:running?C.org:C.teal, color:C.bg, fontSize:10, fontWeight:800 }}>{running?"Pause":done?"Again":remaining===minutes*60?"Start":"Resume"}</button>
+        <button onClick={reset} style={{ padding:"6px 9px", border:`1px solid ${C.bdr}`, borderRadius:7, background:"transparent", color:C.mut, fontSize:10 }}>Reset</button>
+      </div>
+    </div>
+  );
+}
+
+function CardioTimer({ recommendedMinutes, onSave }) {
+  const [minutes, setMinutes] = useState(recommendedMinutes);
+  const [remaining, setRemaining] = useState(recommendedMinutes * 60);
+  const [running, setRunning] = useState(false);
+  const [done, setDone] = useState(false);
+  const [cooldown, setCooldown] = useState(false);
+  const [countUpSeconds, setCountUpSeconds] = useState(0);
+  const [workingDurationSeconds, setWorkingDurationSeconds] = useState(0);
+  const [warmup, setWarmup] = useState(false);
+  const [warmupComplete, setWarmupComplete] = useState(false);
+  const [warmupMinutes] = useState(5);
+  const workingSegmentsRef = useRef([]);
+  const [distance, setDistance] = useState("");
+  const [inclineDraft, setInclineDraft] = useState("0");
+  const [activeIncline, setActiveIncline] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const endAtRef = useRef(null);
+  const countUpStartedAtRef = useRef(null);
+  const alertedRef = useRef(false);
+  const activeSegmentRef = useRef(null);
+  const segmentsRef = useRef([]);
+  const hasStartedRef = useRef(false);
+
+  const closeInclineSegment = at => {
+    const active = activeSegmentRef.current;
+    if (!active) return;
+    const durationMs = Math.max(0, at - active.startedAt);
+    if (durationMs > 0) {
+      const segment = { incline_pct: active.incline, duration_ms: durationMs };
+      segmentsRef.current.push(segment);
+      if (active.phase === "working") workingSegmentsRef.current.push(segment);
+    }
+    activeSegmentRef.current = null;
+  };
+
+  const clearSessionMetrics = () => {
+    activeSegmentRef.current = null;
+    segmentsRef.current = [];
+    workingSegmentsRef.current = [];
+    hasStartedRef.current = false;
+    setDistance("");
+    setInclineDraft("0");
+    setActiveIncline(0);
+    setSaved(false);
+    setSaving(false);
+  };
+
+  useEffect(() => {
+    if (running) return;
+    setMinutes(recommendedMinutes);
+    setRemaining(recommendedMinutes * 60);
+    setDone(false);
+    setCooldown(false);
+    setWarmup(false);
+    setWarmupComplete(false);
+    setCountUpSeconds(0);
+    endAtRef.current = null;
+    countUpStartedAtRef.current = null;
+    alertedRef.current = false;
+    clearSessionMetrics();
+  }, [recommendedMinutes]);
+
+  useEffect(() => {
+    if (!running) return undefined;
+    const interval = setInterval(() => {
+      const now = Date.now();
+      if (cooldown || warmupComplete) {
+        if (countUpStartedAtRef.current) {
+          setCountUpSeconds(Math.max(0, Math.floor((now - countUpStartedAtRef.current) / 1000)));
+        }
+        return;
+      }
+      const next = Math.max(0, Math.ceil((endAtRef.current - now) / 1000));
+      setRemaining(next);
+      if (next === 0 && warmup) {
+        const warmupEndedAt = endAtRef.current;
+        setWarmupComplete(true);
+        countUpStartedAtRef.current = warmupEndedAt;
+        setCountUpSeconds(0);
+      } else if (next === 0) {
+        const targetReachedAt = endAtRef.current;
+        closeInclineSegment(targetReachedAt);
+        setWorkingDurationSeconds(Math.round(workingSegmentsRef.current.reduce((sum, segment) => sum + segment.duration_ms, 0) / 1000));
+        activeSegmentRef.current = { incline: activeIncline, startedAt: targetReachedAt, phase: "cooldown" };
+        countUpStartedAtRef.current = targetReachedAt;
+        setCountUpSeconds(0);
+        setCooldown(true);
+        if (!alertedRef.current) { alertedRef.current = true; playRestBeep(); }
+      }
+    }, 250);
+    return () => clearInterval(interval);
+  }, [running, cooldown, warmup, warmupComplete, minutes, activeIncline]);
+
+  const adjustMinutes = delta => {
+    if (running || done || cooldown) return;
+    const next = Math.max(5, Math.min(60, minutes + delta));
+    if (next === minutes) return;
+    setMinutes(next);
+    if (!warmup) setRemaining(current => Math.max(0, current + delta * 60));
+  };
+
+  const startOrResume = () => {
+    if (done) {
+      setMinutes(recommendedMinutes);
+      setRemaining((warmup ? warmupMinutes : recommendedMinutes) * 60);
+      setDone(false);
+      setCooldown(false);
+      setCountUpSeconds(0);
+      clearSessionMetrics();
+      alertedRef.current = false;
+      const now = Date.now();
+      endAtRef.current = now + (warmup ? warmupMinutes : recommendedMinutes) * 60000;
+      countUpStartedAtRef.current = null;
+      activeSegmentRef.current = { incline: activeIncline, startedAt: now, phase: warmup ? "warmup" : "working" };
+      hasStartedRef.current = true;
+      setRunning(true);
+      return;
+    }
+    const now = Date.now();
+    if (cooldown || warmupComplete) {
+      countUpStartedAtRef.current = now - countUpSeconds * 1000;
+      activeSegmentRef.current = { incline: activeIncline, startedAt: now, phase: cooldown ? "cooldown" : "warmup" };
+      setRunning(true);
+      return;
+    }
+    if (!hasStartedRef.current) {
+      segmentsRef.current = [];
+      workingSegmentsRef.current = [];
+      activeSegmentRef.current = { incline: activeIncline, startedAt: now, phase: warmup ? "warmup" : "working" };
+      hasStartedRef.current = true;
+    } else {
+      activeSegmentRef.current = { incline: activeIncline, startedAt: now, phase: warmup ? "warmup" : "working" };
+    }
+    endAtRef.current = now + remaining * 1000;
+    setRunning(true);
+  };
+
+  const pause = () => {
+    const now = Date.now();
+    if ((cooldown || warmupComplete) && countUpStartedAtRef.current) {
+      setCountUpSeconds(Math.max(0, Math.floor((now - countUpStartedAtRef.current) / 1000)));
+      countUpStartedAtRef.current = null;
+    } else if (endAtRef.current) {
+      setRemaining(Math.max(0, Math.ceil((endAtRef.current - now) / 1000)));
+    }
+    closeInclineSegment(now);
+    setRunning(false);
+  };
+
+  const reset = () => {
+    setRunning(false);
+    setMinutes(recommendedMinutes);
+    setRemaining(recommendedMinutes * 60);
+    setDone(false);
+    setCooldown(false);
+    setWarmup(false);
+    setWarmupComplete(false);
+    setCountUpSeconds(0);
+    endAtRef.current = null;
+    countUpStartedAtRef.current = null;
+    alertedRef.current = false;
+    clearSessionMetrics();
+  };
+
+  const finishSession = () => {
+    if (!hasStartedRef.current || done) return;
+    const now = Date.now();
+    if (running) {
+      if ((cooldown || warmupComplete) && countUpStartedAtRef.current) {
+        setCountUpSeconds(Math.max(0, Math.floor((now - countUpStartedAtRef.current) / 1000)));
+        countUpStartedAtRef.current = null;
+      } else if (!cooldown && !warmupComplete && endAtRef.current) {
+        setRemaining(Math.max(0, Math.ceil((endAtRef.current - now) / 1000)));
+      }
+      closeInclineSegment(now);
+    }
+    if (!cooldown && !warmup && !warmupComplete) {
+      const workingMs = workingSegmentsRef.current.reduce((sum, segment) => sum + segment.duration_ms, 0);
+      const active = activeSegmentRef.current;
+      if (active?.phase === "working") {
+        setWorkingDurationSeconds(Math.round((workingMs + Math.max(0, now - active.startedAt)) / 1000));
+      } else {
+        setWorkingDurationSeconds(Math.round(workingMs / 1000));
+      }
+    }
+    setRunning(false);
+    setDone(true);
+  };
+
+  const updateIncline = () => {
+    const next = Number(inclineDraft);
+    if (!Number.isFinite(next) || next < 0 || next > 20) return;
+    if (next === activeIncline) return;
+    const now = Date.now();
+    if (running) {
+      closeInclineSegment(now);
+      activeSegmentRef.current = { incline: next, startedAt: now, phase: cooldown ? "cooldown" : warmup || warmupComplete ? "warmup" : "working" };
+    }
+    setActiveIncline(next);
+  };
+
+  const startWorking = () => {
+    const now = Date.now();
+    if (running) closeInclineSegment(now);
+    countUpStartedAtRef.current = null;
+    setCountUpSeconds(0);
+    setWarmupComplete(false);
+    setWarmup(false);
+    setRemaining(minutes * 60);
+    endAtRef.current = now + minutes * 60000;
+    activeSegmentRef.current = { incline: activeIncline, startedAt: now, phase: "working" };
+    setRunning(true);
+  };
+
+  const startCooldown = () => {
+    if (done || cooldown || !hasStartedRef.current) return;
+    const now = Date.now();
+    if (running && endAtRef.current) {
+      const next = Math.max(0, Math.ceil((endAtRef.current - now) / 1000));
+      setRemaining(next);
+      closeInclineSegment(now);
+      activeSegmentRef.current = { incline: activeIncline, startedAt: now };
+    }
+    setWorkingDurationSeconds(Math.round(workingSegmentsRef.current.reduce((sum, segment) => sum + segment.duration_ms, 0) / 1000));
+    countUpStartedAtRef.current = now;
+    setCountUpSeconds(0);
+    setCooldown(true);
+  };
+
+  const completedSegments = segmentsRef.current;
+  const totalTrackedMs = completedSegments.reduce((sum, segment) => sum + segment.duration_ms, 0);
+  const averageIncline = totalTrackedMs > 0
+    ? completedSegments.reduce((sum, segment) => sum + segment.incline_pct * segment.duration_ms, 0) / totalTrackedMs
+    : 0;
+  const durationSeconds = Math.round(totalTrackedMs / 1000);
+  const activeDurationForSpeed = cooldown || done ? workingDurationSeconds : 0;
+  const activeAverageSpeed = activeDurationForSpeed > 0 && Number(distance) > 0 ? Number(distance) / (activeDurationForSpeed / 3600) : null;
+  const overallAverageSpeed = durationSeconds > 0 && Number(distance) > 0 ? Number(distance) / (durationSeconds / 3600) : null;
+  const display = value => `${Math.floor(value / 60)}:${String(value % 60).padStart(2, "0")}`;
+  const progress = cooldown ? 100 : Math.max(0, Math.min(100, ((minutes * 60 - remaining) / (minutes * 60)) * 100));
+
+  const save = async () => {
+    const miles = Number(distance);
+    if (!Number.isFinite(miles) || miles <= 0 || durationSeconds <= 0 || saving || saved) return;
+    setSaving(true);
+    try {
+      const result = await onSave({
+        distance_miles: miles,
+        duration_seconds: durationSeconds,
+        average_incline_pct: Number(averageIncline.toFixed(2)),
+        incline_segments: completedSegments.map(segment => ({
+          incline_pct: segment.incline_pct,
+          duration_seconds: Number((segment.duration_ms / 1000).toFixed(2))
+        }))
+      });
+      if (result) setSaved(true);
+    } catch (error) {
+      console.error("Cardio history save failed:", error);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div style={{ background:C.card, border:`1px solid ${C.bdr}`, borderRadius:14, padding:16, marginTop:10 }}>
+      <div style={{ fontSize:11, color:C.mut, fontWeight:700, letterSpacing:1, textTransform:"uppercase" }}>{warmup ? "Warm-up" : cooldown ? "Cool down" : "Working cardio"}</div>
+      {!hasStartedRef.current && !done && (
+        <button onClick={() => { const next = !warmup; setWarmup(next); setRemaining((next ? warmupMinutes : minutes) * 60); }} style={{ display:"block", margin:"8px auto 0", padding:"7px 11px", border:"1px solid " + (warmup ? C.teal : C.bdr), borderRadius:8, background:warmup ? C.teal+"18" : "transparent", color:warmup ? C.teal : C.mut, fontSize:11, fontWeight:700, cursor:"pointer" }}>
+          {warmup ? "✓ 5-minute warm-up added · Remove" : "+ Add 5-minute warm-up"}
+        </button>
+      )}
+      <div style={{ display:"flex", alignItems:"center", justifyContent:"center", gap:12, margin:"14px 0" }}>
+        <button onClick={() => adjustMinutes(-5)} disabled={running || done || minutes <= 5}
+          style={{ width:42, height:42, borderRadius:9, border:`1px solid ${C.bdr}`, background:"transparent", color:C.txt, fontSize:22, cursor:"pointer", opacity:running || done || minutes <= 5?0.4:1 }}>−</button>
+        <div style={{ textAlign:"center", minWidth:92 }}>
+          <div style={{ fontSize:11, color:C.mut }}>Working target</div>
+          <div style={{ fontSize:21, fontWeight:800, color:C.teal }}>{minutes} min</div>
+        </div>
+        <button onClick={() => adjustMinutes(5)} disabled={running || done || minutes >= 60}
+          style={{ width:42, height:42, borderRadius:9, border:`1px solid ${C.bdr}`, background:"transparent", color:C.txt, fontSize:22, cursor:"pointer", opacity:running || done || minutes >= 60?0.4:1 }}>+</button>
+      </div>
+      <div style={{ textAlign:"center", fontSize:54, lineHeight:1.2, fontWeight:800, fontVariantNumeric:"tabular-nums", color:done?C.grn:cooldown?C.teal:C.txt }}>{display(cooldown || warmupComplete ? countUpSeconds : remaining)}</div>
+      <div style={{ textAlign:"center", color:C.mut, fontSize:10, marginTop:2 }}>{done ? "Session finished" : cooldown ? "Cool down · elapsed time" : warmupComplete ? "Warm-up complete · elapsed time" : warmup ? "Warm-up · time remaining" : "Working interval · time remaining"}</div>
+      <div style={{ height:6, borderRadius:6, background:C.bdr, overflow:"hidden", margin:"14px 4px 18px" }}>
+        <div style={{ width:`${progress}%`, height:"100%", background:C.teal, transition:"width 250ms linear" }} />
+      </div>
+      <div style={{ display:"flex", gap:8 }}>
+        <button onClick={running?pause:startOrResume} style={{ flex:2, padding:13, border:0, borderRadius:9, background:running?C.org:C.teal, color:C.bg, fontSize:13, fontWeight:800, cursor:"pointer" }}>{running?"Pause":done?"Start new session":cooldown?"Resume":warmupComplete?"Resume warm-up":hasStartedRef.current?"Resume":"Start"}</button>
+        <button onClick={reset} style={{ flex:1, padding:13, border:`1px solid ${C.bdr}`, borderRadius:9, background:"transparent", color:C.txt, fontSize:13, fontWeight:700, cursor:"pointer" }}>Reset</button>
+      </div>
+      {(running || (hasStartedRef.current && !done)) && (
+        <div style={{ display:"flex", gap:8, marginTop:8 }}>
+          {warmup && <button onClick={startWorking} style={{ flex:1, padding:11, border:`1px solid ${C.teal}`, borderRadius:9, background:C.teal+"11", color:C.teal, fontSize:12, fontWeight:800, cursor:"pointer" }}>Skip Warm-Up</button>}
+          {warmupComplete && <button onClick={startWorking} style={{ flex:1, padding:11, border:`1px solid ${C.teal}`, borderRadius:9, background:C.teal+"11", color:C.teal, fontSize:12, fontWeight:800, cursor:"pointer" }}>Start Working Session</button>}
+          {!cooldown && !warmup && !warmupComplete && <button onClick={startCooldown} style={{ flex:1, padding:11, border:`1px solid ${C.teal}`, borderRadius:9, background:C.teal+"11", color:C.teal, fontSize:12, fontWeight:800, cursor:"pointer" }}>Cool Down</button>}
+          <button onClick={finishSession} style={{ flex:1, padding:11, border:`1px solid ${C.org}`, borderRadius:9, background:"transparent", color:C.org, fontSize:12, fontWeight:800, cursor:"pointer" }}>Finish Session</button>
+        </div>
+      )}
+      <div style={{ borderTop:`1px solid ${C.bdr}`, marginTop:18, paddingTop:14 }}>
+        <div style={{ color:C.txt, fontSize:12, fontWeight:700, marginBottom:8 }}>Walking metrics</div>
+        <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:9 }}>
+          <label style={{ color:C.mut, fontSize:10 }}>
+            Distance (miles)
+            <input type="number" min="0" step="0.01" value={distance} onChange={e => setDistance(e.target.value)} placeholder="e.g. 1.2" style={{ display:"block", boxSizing:"border-box", width:"100%", marginTop:5, padding:10, borderRadius:8, border:`1px solid ${C.bdr}`, background:C.c2, color:C.txt, fontSize:13 }} />
+          </label>
+          <label style={{ color:C.mut, fontSize:10 }}>
+            Current incline (%)
+            <input type="number" min="0" max="20" step="0.5" value={inclineDraft} onChange={e => setInclineDraft(e.target.value)} style={{ display:"block", boxSizing:"border-box", width:"100%", marginTop:5, padding:10, borderRadius:8, border:`1px solid ${C.bdr}`, background:C.c2, color:C.txt, fontSize:13 }} />
+          </label>
+        </div>
+        <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", gap:8, marginTop:9 }}>
+          <div style={{ color:C.mut, fontSize:10 }}>Tracking at <strong style={{ color:C.teal }}>{activeIncline}%</strong></div>
+          <button onClick={updateIncline} disabled={done || Number(inclineDraft) === activeIncline || !Number.isFinite(Number(inclineDraft)) || Number(inclineDraft) < 0 || Number(inclineDraft) > 20}
+            style={{ padding:"7px 10px", border:0, borderRadius:7, background:C.teal, color:C.bg, fontSize:10, fontWeight:800, opacity:done || Number(inclineDraft) === activeIncline ? 0.45 : 1 }}>Update incline</button>
+        </div>
+        {done && <div style={{ color:C.txt, fontSize:11, marginTop:10 }}>Average incline: <strong>{averageIncline.toFixed(2)}%</strong> · Total duration: <strong>{display(durationSeconds)}</strong></div>}
+        {done && Number(distance) > 0 && <div style={{ color:C.txt, fontSize:11, marginTop:6, display:"grid", gridTemplateColumns:"1fr 1fr", gap:8 }}><div>Working average speed: <strong style={{ color:C.teal }}>{activeAverageSpeed?.toFixed(2)} mph</strong><div style={{ color:C.mut, fontSize:9 }}>Before cool down · {display(activeDurationForSpeed)}</div></div><div>Overall average speed: <strong style={{ color:C.teal }}>{overallAverageSpeed?.toFixed(2)} mph</strong><div style={{ color:C.mut, fontSize:9 }}>Including cool down · {display(durationSeconds)}</div></div></div>}
+        {done && !saved && (
+          <div style={{ marginTop:10 }}>
+            <button onClick={save} disabled={saving || !Number.isFinite(Number(distance)) || Number(distance) <= 0 || durationSeconds <= 0 || IS_VERCEL_PREVIEW}
+              style={{ width:"100%", padding:11, border:0, borderRadius:8, background:C.grn, color:C.bg, fontSize:12, fontWeight:800, opacity:saving || !distance || Number(distance) <= 0 || IS_VERCEL_PREVIEW?0.5:1 }}>
+              {saving?"Saving…":"Save to Cardio History"}
+            </button>
+            {IS_VERCEL_PREVIEW && <div style={{ color:C.mut, fontSize:10, marginTop:5 }}>Saving is disabled in preview mode.</div>}
+          </div>
+        )}
+        {saved && <div style={{ color:C.grn, fontSize:11, marginTop:10, fontWeight:700 }}>Saved to Cardio History.</div>}
+      </div>
+    </div>
+  );
+}
+
+function CardioView({ recommendedMinutes }) {
+  const [history, setHistory] = useState([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState("");
+
+  const loadHistory = async () => {
+    if (IS_VERCEL_PREVIEW) return;
+    setHistoryLoading(true);
+    try {
+      const cardioResult = await supabase.from("cardio_sessions").select("id, date, duration_seconds, distance_miles, average_incline_pct, created_at").order("date", { ascending: false }).order("created_at", { ascending: false }).limit(60);
+      if (cardioResult.error) throw cardioResult.error;
+      setHistory(cardioResult.data || []);
+      setHistoryError("");
+    } catch (error) {
+      console.error("Training history load failed:", error);
+      setHistoryError("Unable to load training history. Please try again.");
+    } finally {
+      setHistoryLoading(false);
+    }
+  };
+
+  useEffect(() => { loadHistory(); }, []);
+
+  const saveCardioSession = async metrics => {
+    if (IS_VERCEL_PREVIEW) return false;
+    const now = new Date();
+    const localDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    const { error } = await supabase.from("cardio_sessions").insert({
+      date: localDate,
+      duration_seconds: metrics.duration_seconds,
+      distance_miles: metrics.distance_miles,
+      average_incline_pct: metrics.average_incline_pct,
+      incline_segments: metrics.incline_segments
+    });
+    if (error) {
+      setHistoryError("Unable to save cardio session. Please try again.");
+      return false;
+    }
+    await loadHistory();
+    return true;
+  };
+
+  const displayDuration = seconds => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+  return (
+    <div>
+      <div style={{ fontSize:18, fontWeight:800, color:C.teal, marginTop:12 }}>Cardio</div>
+      <div style={{ color:C.mut, fontSize:12, marginTop:5 }}>Three sessions per week: after each lower-body workout and one flexible day.</div>
+      <CardioTimer recommendedMinutes={recommendedMinutes} onSave={saveCardioSession} />
+      <div style={{ background:C.c2, borderRadius:10, padding:12, marginTop:12 }}>
+        <div style={{ color:C.txt, fontSize:12, fontWeight:700, marginBottom:5 }}>Cardio History</div>
+        {historyLoading && <div style={{ color:C.mut, fontSize:10 }}>Loading history…</div>}
+        {!historyLoading && !historyError && history.length === 0 && <div style={{ color:C.mut, fontSize:10 }}>No cardio sessions saved yet.</div>}
+        {!historyLoading && history.map(item => (
+          <div key={item.id} style={{ borderTop:`1px solid ${C.bdr}`, paddingTop:8, marginTop:8 }}>
+            <div style={{ color:C.txt, fontSize:11, fontWeight:700 }}>{new Date(item.date + "T00:00:00").toLocaleDateString()}</div>
+            <div style={{ color:C.mut, fontSize:10, marginTop:3 }}>{Number(item.distance_miles).toFixed(2)} mi · {displayDuration(item.duration_seconds)} · {Number(item.average_incline_pct).toFixed(2)}% average incline</div>
+          </div>
+        ))}
+      </div>
+      <div style={{ background:C.c2, borderRadius:10, padding:12, marginTop:12 }}>
+        <div style={{ color:C.txt, fontSize:12, fontWeight:700, marginBottom:5 }}>Meso 7 progression</div>
+        <div style={{ color:C.mut, fontSize:11, lineHeight:1.7 }}>Weeks 1–2: 20 minutes · Weeks 3–4: 25 minutes · Week 5: 30 minutes · Deload: 20 minutes.</div>
+        <div style={{ color:C.mut, fontSize:11, marginTop:6 }}>Keep effort moderate and use an incline your knee tolerates.</div>
+      </div>
+    </div>
+  );
+}
+
 function AnalyticsView() {
   return <AnalyticsDashboard />;
 }
@@ -3049,7 +3645,7 @@ export default function App() {
   const [currentSession, setCurrentSession] = useState(null);
   const [syncStatus, setSyncStatus] = useState("");
   const [dbConnected, setDbConnected] = useState(false);
-  const [view, setView] = useState("workout"); // "workout" or "history"
+  const [view, setView] = useState("workout"); // "workout", "cardio", "history", or "analytics"
   const sessionStartRef = useRef(null);
   const pendingSetSavesRef = useRef(new Set());
   const failedSetSavesRef = useRef(new Map());
@@ -3127,6 +3723,11 @@ export default function App() {
   // the initial default routine/week can create an orphan session before history
   // selection finishes and changes the workout shown to the user.
   useEffect(() => {
+    if (IS_VERCEL_PREVIEW) {
+      setSyncStatus("Preview mode — workout database actions are disabled to protect production data.");
+      setLoaded(true);
+      return undefined;
+    }
     let cancelled = false;
     (async () => {
       try {
@@ -3162,11 +3763,13 @@ export default function App() {
 
   // One-time: rename exercise with degree symbol so DB matches app
   useEffect(() => {
+    if (IS_VERCEL_PREVIEW) return;
     supabase.from('exercises').update({ name: 'Smith Incline Press' }).eq('name', 'Smith Incline Press (30°)').then(() => {});
   }, []);
 
   // One-time: back-fill W5 RIR from localStorage into Supabase sets.notes
   useEffect(() => {
+    if (IS_VERCEL_PREVIEW) return;
     if (localStorage.getItem('training-hub-rir-migrated-v1')) return;
     let perf = {};
     try { perf = JSON.parse(localStorage.getItem('training-hub-perf-Meso-1') || '{}'); } catch(e) {}
@@ -3200,6 +3803,7 @@ export default function App() {
 
   // One-time: ensure Meso 2 exercises and mesocycle row exist in Supabase
   useEffect(() => {
+    if (IS_VERCEL_PREVIEW) return;
     if (localStorage.getItem('training-hub-meso2-db-setup-v1')) return;
     (async () => {
       const newExercises = [
@@ -3223,6 +3827,7 @@ export default function App() {
 
   // Versioned reconciliation: M3/M4 complete; M5 active.
   useEffect(() => {
+    if (IS_VERCEL_PREVIEW) return;
     if (localStorage.getItem('training-hub-meso-dates-fix-v3')) return;
     (async () => {
       await supabase.from('mesocycles').update({end_date:'2026-07-12',status:'completed'}).eq('name','RP Hypertrophy Meso 2');
@@ -3239,6 +3844,7 @@ export default function App() {
 
   // One-time: ensure Meso 3 exercises and mesocycle row exist in Supabase
   useEffect(() => {
+    if (IS_VERCEL_PREVIEW) return;
     if (localStorage.getItem('training-hub-meso3-db-setup-v1')) return;
     (async () => {
       const newExercises = [
@@ -3270,7 +3876,7 @@ export default function App() {
 
   // Load session only after startup recovery has selected the correct routine/week.
   useEffect(() => {
-    if (!startupSelectionReady) return;
+    if (IS_VERCEL_PREVIEW || !startupSelectionReady) return;
     let cancelled = false;
     // Invalidate the previous session immediately. Never let set logging target
     // the prior routine/week while the next session is being fetched.
@@ -3472,7 +4078,7 @@ export default function App() {
       const recommendation = getSmartRecommendation(currentEx, minStep, baseTarget);
       const lastLogged = logged[timer.setNum];
       const targetWt = lastLogged ? lastLogged.wt : recommendation.weight;
-      const targetReps = lastLogged ? String(lastLogged.reps) : String(recommendation.targetReps != null ? recommendation.targetReps : (activeMeso.shortName === "Meso 5" ? getMeso5TargetReps(currentEx) : (activeMeso.shortName === "Meso 6" && currentEx.targetReps != null ? currentEx.targetReps : currentEx.reps.split("-").at(-1))));
+      const targetReps = lastLogged ? String(lastLogged.reps) : String(recommendation.targetReps != null ? recommendation.targetReps : (activeMeso.shortName === "Meso 5" ? getMeso5TargetReps(currentEx) : ((activeMeso.shortName === "Meso 6" || activeMeso.shortName === "Meso 7") && currentEx.targetReps != null ? currentEx.targetReps : currentEx.reps.split("-").at(-1))));
       return { exName: currentEx.name, muscles: currentEx.muscles, nextSetNum, totalSets: currentTotalSets, targetReps, targetWt, isBW: !currentEx.wt && currentEx.wt !== 0, restSeconds: currentEx.rest, isLastExInSession: false };
     }
 
@@ -3487,7 +4093,7 @@ export default function App() {
     const baseTarget = wkData.deload ? getDeloadWt(nextEx) : (nextEx.wt != null ? Math.round((nextEx.wt + weeklyAdd) / minStep) * minStep : null);
     const recommendation = getSmartRecommendation(nextEx, minStep, baseTarget);
     const targetWt = recommendation.weight;
-    const targetReps = String(recommendation.targetReps != null ? recommendation.targetReps : (activeMeso.shortName === "Meso 5" ? getMeso5TargetReps(nextEx) : (activeMeso.shortName === "Meso 6" && nextEx.targetReps != null ? nextEx.targetReps : nextEx.reps.split("-").at(-1))));
+    const targetReps = String(recommendation.targetReps != null ? recommendation.targetReps : (activeMeso.shortName === "Meso 5" ? getMeso5TargetReps(nextEx) : ((activeMeso.shortName === "Meso 6" || activeMeso.shortName === "Meso 7") && nextEx.targetReps != null ? nextEx.targetReps : nextEx.reps.split("-").at(-1))));
     const nextTotalSets = getProgrammedSetCount(nextEx, wkData, week);
     const isLastEx = currentIdx + 1 === allExercises.length - 1;
     return { exName: nextEx.name, muscles: nextEx.muscles, nextSetNum: 1, totalSets: nextTotalSets, targetReps, targetWt, isBW: !nextEx.wt && nextEx.wt !== 0, restSeconds: nextEx.rest, isLastExInSession: isLastEx, isNewExercise: true };
@@ -3588,14 +4194,23 @@ export default function App() {
           </div>
         </div>
         <div style={{ display: "flex", gap: 4, marginTop: 6 }}>
+          {(
           <button onClick={() => setView("workout")}
             style={{ flex: 1, padding: "6px", borderRadius: 8, border: `1px solid ${view === "workout" ? C.blu : C.bdr}`, background: view === "workout" ? C.blu + "22" : "transparent", color: view === "workout" ? C.blu : C.mut, fontSize: 11, fontWeight: 700, cursor: "pointer" }}>
             Workout
           </button>
+          )}
+          <button onClick={() => setView("cardio")}
+            style={{ flex: 1, padding: "6px", borderRadius: 8, border: `1px solid ${view === "cardio" ? C.teal : C.bdr}`, background: view === "cardio" ? C.teal + "22" : "transparent", color: view === "cardio" ? C.teal : C.mut, fontSize: 11, fontWeight: 700, cursor: "pointer" }}>
+            Cardio
+          </button>
+          {(
           <button onClick={() => setView("history")}
             style={{ flex: 1, padding: "6px", borderRadius: 8, border: `1px solid ${view === "history" ? C.gld : C.bdr}`, background: view === "history" ? C.gld + "22" : "transparent", color: view === "history" ? C.gld : C.mut, fontSize: 11, fontWeight: 700, cursor: "pointer" }}>
             History
-          </button><button onClick={() => setView("analytics")} style={{ flex: 1, padding: "6px", borderRadius: 8, border: "1px solid " + C.bdr, color: C.mut, fontSize: 11, fontWeight: 700, cursor: "pointer", background: "transparent" }}>Analytics</button>
+          </button>
+          )}
+          {<button onClick={() => setView("analytics")} style={{ flex: 1, padding: "6px", borderRadius: 8, border: "1px solid " + C.bdr, color: C.mut, fontSize: 11, fontWeight: 700, cursor: "pointer", background: "transparent" }}>Analytics</button>}
         </div>
       </div>
 
@@ -3633,6 +4248,9 @@ export default function App() {
       )}
 
       {/* HISTORY VIEW */}
+      <div style={{ display: view === "cardio" ? "block" : "none" }}>
+        <CardioView recommendedMinutes={activeMeso.shortName === "Meso 7" ? (week < 2 ? 20 : week < 4 ? 25 : week === 4 ? 30 : 20) : 20} />
+      </div>
       <div style={{ display: view === "history" ? "block" : "none" }}>
         <HistoryView active={view === "history"} />
       </div><div style={{ display: view === "analytics" ? "block" : "none" }}><AnalyticsView /></div>
@@ -3643,7 +4261,40 @@ export default function App() {
         <div style={{ textAlign: "center", padding: 40, color: C.mut, fontSize: 12 }}>Loading session data...</div>
       )}
 
-      {loaded && !currentSession && (
+      {IS_VERCEL_PREVIEW && loaded && !currentSession && (
+        <div style={{ background: C.card, border: "1px solid " + C.bdr, borderRadius: 10, padding: 12, marginBottom: 10 }}>
+          <div style={{ fontSize: 11, color: C.teal, fontWeight: 800, marginBottom: 5 }}>READ-ONLY PREVIEW</div>
+          <div style={{ fontSize: 10, color: C.mut, marginBottom: 10 }}>Program and progression display only. Logging and database changes are disabled in preview to protect production data.</div>
+          <div style={{ display: "flex", gap: 4, marginBottom: 8 }}>
+            {activeRoutineKeys.map((key, index) => <button key={key} onClick={() => setRoutine(index)} style={{ flex: 1, padding: "7px 2px", borderRadius: 7, border: "1px solid " + (routine === index ? C.blu : C.bdr), background: routine === index ? C.blu + "22" : "transparent", color: routine === index ? C.blu : C.mut, fontSize: 10, fontWeight: 700 }}>{key}</button>)}
+          </div>
+          <div style={{ display: "flex", gap: 3, marginBottom: 10 }}>
+            {activeWeeks.map((w, index) => <button key={index} onClick={() => setWeek(index)} style={{ flex: 1, padding: "5px 2px", borderRadius: 6, border: "1px solid " + (week === index ? C.pur : C.bdr), background: week === index ? C.pur + "22" : "transparent", color: week === index ? C.pur : C.mut, fontSize: 9, fontWeight: 700 }}>{w.deload ? "DL" : `W${index + 1}`}</button>)}
+          </div>
+          <div style={{ fontSize: 11, color: C.pur, fontWeight: 800, marginBottom: 8 }}>{activeWeeks[week].rir} · {activeWeeks[week].note}</div>
+          {r.sections.map((sec, si) => (
+            <div key={si} style={{ marginTop: si ? 12 : 0 }}>
+              <div style={{ fontSize: 11, fontWeight: 800, color: C.mut, textTransform: "uppercase", letterSpacing: 0.8, marginBottom: 5 }}>{sec.name}</div>
+              {sec.exercises.map(ex => {
+                const step = getExerciseLoadStep(ex);
+                const add = Number(activeWeeks[week]?.[getExCategory(ex.name, ex.rest)]) || 0;
+                const load = ex.wt == null ? "Bodyweight" : activeWeeks[week]?.deload
+                  ? `~${Math.round(ex.wt * 0.5 / step) * step} lb`
+                  : `${activeMeso.shortName === "Meso 7" ? ex.wt : Math.round((ex.wt + add) / step) * step} lb`;
+                const sets = getProgrammedSetCount(ex, activeWeeks[week], week);
+                return (
+                  <div key={ex.name} style={{ padding: "8px 0", borderTop: "1px solid " + C.bdr }}>
+                    <div style={{ fontSize: 12, fontWeight: 700, color: C.txt }}>{ex.name}</div>
+                    <div style={{ fontSize: 10, color: C.mut, marginTop: 3 }}>{sets} sets · {ex.reps} reps · target {ex.targetReps ?? ex.reps} · {load}</div>
+                    {ex.note && <div style={{ fontSize: 10, color: C.org, marginTop: 3 }}>{ex.note}</div>}
+                  </div>
+                );
+              })}
+            </div>
+          ))}
+        </div>
+      )}
+      {!IS_VERCEL_PREVIEW && loaded && !currentSession && (
         <div role="alert" style={{ textAlign: "center", padding: 20, color: C.red, fontSize: 12, background: C.card, borderRadius: 10, marginBottom: 10 }}>
           <div style={{ fontWeight: 800, marginBottom: 6 }}>Workout unavailable — session not loaded</div>
           <div>{syncStatus || "The workout session could not be loaded from the database."}</div>
@@ -3651,6 +4302,8 @@ export default function App() {
         </div>
       )}
       {loaded && currentSession && (<>
+        <WarmupTimer />
+
         {/* Routine tabs */}
         <div style={{ display: "flex", gap: 4, marginBottom: 6, position: "sticky", top: 0, background: C.bg, zIndex: 10, paddingBottom: 4 }}>
           {activeRoutineKeys.map((k, i) => (
@@ -3855,7 +4508,7 @@ export default function App() {
                     return;
                   }
                   // Save performance data to localStorage for next-session weight/rep suggestions
-                  saveSessionPerformance(allSets, sessionKey, week + 1, activeWeeks[week].rir, activeMeso.shortName);
+                  saveSessionPerformance(allSets, sessionKey, week + 1, activeWeeks[week].rir, activeMeso.shortName, skippedExercises);
                   setCompletedWorkoutsRefresh(value => value + 1);
                   // Advance to next routine in cycle
                   const nextRoutine = (routine + 1) % activeRoutineKeys.length;
