@@ -3312,10 +3312,10 @@ function CardioTimer({ recommendedMinutes, onSave }) {
   const reset = () => {
     setRunning(false);
     setMinutes(recommendedMinutes);
-    setRemaining(warmupMinutes * 60);
+    setRemaining(recommendedMinutes * 60);
     setDone(false);
     setCooldown(false);
-    setWarmup(true);
+    setWarmup(false);
     setCountUpSeconds(0);
     endAtRef.current = null;
     countUpStartedAtRef.current = null;
@@ -3424,7 +3424,7 @@ function CardioTimer({ recommendedMinutes, onSave }) {
         <div style={{ width:`${progress}%`, height:"100%", background:C.teal, transition:"width 250ms linear" }} />
       </div>
       <div style={{ display:"flex", gap:8 }}>
-        <button onClick={running?pause:startOrResume} style={{ flex:2, padding:13, border:0, borderRadius:9, background:running?C.org:C.teal, color:C.bg, fontSize:13, fontWeight:800, cursor:"pointer" }}>{running?"Pause":done?"Start new session":cooldown?"Resume":remaining===minutes*60?"Start":"Resume"}</button>
+        <button onClick={running?pause:startOrResume} style={{ flex:2, padding:13, border:0, borderRadius:9, background:running?C.org:C.teal, color:C.bg, fontSize:13, fontWeight:800, cursor:"pointer" }}>{running?"Pause":done?"Start new session":cooldown?"Resume":hasStartedRef.current?"Resume":"Start"}</button>
         <button onClick={reset} style={{ flex:1, padding:13, border:`1px solid ${C.bdr}`, borderRadius:9, background:"transparent", color:C.txt, fontSize:13, fontWeight:700, cursor:"pointer" }}>Reset</button>
       </div>
       {(running || (hasStartedRef.current && !done)) && (
