@@ -909,8 +909,8 @@ function ConsistencyView(props) {
             <div key={day.key} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, borderTop: "1px solid var(--ad-border, #30343b)", padding: "9px 0" }}>
               <span>{day.label}</span>
               <div style={{ display: "flex", gap: 6 }}>
-                {day.lifting > 0 ? <span className="ad-pill">Lifting{day.lifting > 1 ? " ×" + day.lifting : ""}</span> : null}
-                {day.cardio > 0 ? <span className="ad-pill">Cardio{day.cardio > 1 ? " ×" + day.cardio : ""}</span> : null}
+                {day.lifting > 0 ? <span style={{ color: "var(--ad-cyan)", border: "1px solid var(--ad-border)", borderRadius: 6, padding: "3px 7px", fontSize: 10 }}>Lifting{day.lifting > 1 ? " ×" + day.lifting : ""}</span> : null}
+                {day.cardio > 0 ? <span style={{ color: "var(--ad-lime)", border: "1px solid var(--ad-border)", borderRadius: 6, padding: "3px 7px", fontSize: 10 }}>Cardio{day.cardio > 1 ? " ×" + day.cardio : ""}</span> : null}
                 {!day.lifting && !day.cardio ? <span className="ad-muted-note">—</span> : null}
               </div>
             </div>
