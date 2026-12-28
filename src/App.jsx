@@ -4280,7 +4280,7 @@ export default function App() {
                 const add = Number(activeWeeks[week]?.[getExCategory(ex.name, ex.rest)]) || 0;
                 const load = ex.wt == null ? "Bodyweight" : activeWeeks[week]?.deload
                   ? `~${Math.round(ex.wt * 0.5 / step) * step} lb`
-                  : `${Math.round((ex.wt + add) / step) * step} lb`;
+                  : `${activeMeso.shortName === "Meso 7" ? ex.wt : Math.round((ex.wt + add) / step) * step} lb`;
                 const sets = getProgrammedSetCount(ex, activeWeeks[week], week);
                 return (
                   <div key={ex.name} style={{ padding: "8px 0", borderTop: "1px solid " + C.bdr }}>
