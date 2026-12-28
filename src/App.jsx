@@ -2309,7 +2309,7 @@ function RestTimer({ seconds, exName, setNum, totalSets, onDone, nextSetInfo, on
   );
 }
 
-function saveSessionPerformance(allSets, sessionKey, weekNumber, rir, mesoPrefix) {
+function saveSessionPerformance(allSets, sessionKey, weekNumber, rir, mesoPrefix, skippedExercises = {}) {
   if (!mesoPrefix) return;
   const perfKey = 'training-hub-perf-' + mesoPrefix.replace(/\s+/g, '-');
   let perf = {};
@@ -2317,6 +2317,8 @@ function saveSessionPerformance(allSets, sessionKey, weekNumber, rir, mesoPrefix
   Object.entries(allSets).forEach(([key, sets]) => {
     if (!key.startsWith(sessionKey + '|')) return;
     const exName = key.slice(sessionKey.length + 1);
+    // A skipped exercise must not feed partial sets into future load recommendations.
+    if (skippedExercises[`${sessionKey}|${exName}`]) return;
     const setArr = Object.values(sets);
     if (setArr.length === 0) return;
     const avgWt = setArr.reduce((a, s) => a + (parseFloat(s.wt) || 0), 0) / setArr.length;
@@ -4414,7 +4416,7 @@ export default function App() {
                     return;
                   }
                   // Save performance data to localStorage for next-session weight/rep suggestions
-                  saveSessionPerformance(allSets, sessionKey, week + 1, activeWeeks[week].rir, activeMeso.shortName);
+                  saveSessionPerformance(allSets, sessionKey, week + 1, activeWeeks[week].rir, activeMeso.shortName, skippedExercises);
                   setCompletedWorkoutsRefresh(value => value + 1);
                   // Advance to next routine in cycle
                   const nextRoutine = (routine + 1) % activeRoutineKeys.length;
