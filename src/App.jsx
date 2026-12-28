@@ -3161,13 +3161,13 @@ function WarmupTimer() {
 
 function CardioTimer({ recommendedMinutes, onSave }) {
   const [minutes, setMinutes] = useState(recommendedMinutes);
-  const [remaining, setRemaining] = useState(300);
+  const [remaining, setRemaining] = useState(recommendedMinutes * 60);
   const [running, setRunning] = useState(false);
   const [done, setDone] = useState(false);
   const [cooldown, setCooldown] = useState(false);
   const [countUpSeconds, setCountUpSeconds] = useState(0);
   const [workingDurationSeconds, setWorkingDurationSeconds] = useState(0);
-  const [warmup, setWarmup] = useState(true);
+  const [warmup, setWarmup] = useState(false);
   const [warmupMinutes] = useState(5);
   const workingSegmentsRef = useRef([]);
   const [distance, setDistance] = useState("");
@@ -3209,10 +3209,10 @@ function CardioTimer({ recommendedMinutes, onSave }) {
   useEffect(() => {
     if (running) return;
     setMinutes(recommendedMinutes);
-    setRemaining(warmupMinutes * 60);
+    setRemaining(recommendedMinutes * 60);
     setDone(false);
     setCooldown(false);
-    setWarmup(true);
+    setWarmup(false);
     setCountUpSeconds(0);
     endAtRef.current = null;
     countUpStartedAtRef.current = null;
@@ -3264,17 +3264,16 @@ function CardioTimer({ recommendedMinutes, onSave }) {
   const startOrResume = () => {
     if (done) {
       setMinutes(recommendedMinutes);
-      setRemaining(warmupMinutes * 60);
+      setRemaining((warmup ? warmupMinutes : recommendedMinutes) * 60);
       setDone(false);
       setCooldown(false);
-      setWarmup(true);
       setCountUpSeconds(0);
       clearSessionMetrics();
       alertedRef.current = false;
       const now = Date.now();
-      endAtRef.current = now + warmupMinutes * 60000;
+      endAtRef.current = now + (warmup ? warmupMinutes : recommendedMinutes) * 60000;
       countUpStartedAtRef.current = null;
-      activeSegmentRef.current = { incline: activeIncline, startedAt: now, phase: "warmup" };
+      activeSegmentRef.current = { incline: activeIncline, startedAt: now, phase: warmup ? "warmup" : "working" };
       hasStartedRef.current = true;
       setRunning(true);
       return;
