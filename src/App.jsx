@@ -1027,6 +1027,22 @@ function getExerciseLoadRecommendation(ex, perf, targetWeek, wkData, mesoPrefix,
   let adjusted, note, repsAdj = null;
   const targetRir = perf.rir ? parseInt(perf.rir) : null;
   const rirDiff = perf.avgRir != null && targetRir != null ? Number(perf.avgRir) - targetRir : null;
+
+  // Meso 7 Week 2 is deliberately rep-led: hold the prior working load while
+  // reps remain inside the prescribed range. Only performance above the range
+  // earns a single equipment-sized increase; retain the existing RIR safeguards.
+  if (mesoPrefix === "Meso 7" && targetWeek === 2 && avgReps >= minReps && avgReps <= maxReps) {
+    const hold = Math.max(0, Math.round(avgWt / minStep) * minStep);
+    if (rirDiff != null && rirDiff <= -3) {
+      const reduced = Math.max(0, hold - minStep);
+      return { weight: reduced, targetReps: null, note: `↓ Reduced — ${Math.round(perf.avgRir)} RIR logged (too far below ${targetRir} target)`, smartTarget: reduced !== baseTarget ? reduced : null, smartTargetReps: null };
+    }
+    const holdNote = rirDiff != null && rirDiff <= -2
+      ? `⏸ Holding — ${Math.round(perf.avgRir)} RIR logged (grinding past ${targetRir} target)`
+      : "⏸ Week 2: hold load and build reps before increasing weight";
+    return { weight: hold, targetReps: null, note: holdNote, smartTarget: hold !== baseTarget ? hold : null, smartTargetReps: null };
+  }
+
   const weeklyAdd = wkData[getExCategory(ex.name, ex.rest)] || 0;
   if (avgReps < minReps) {
     const gap = minReps - avgReps;
