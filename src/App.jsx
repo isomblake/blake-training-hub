@@ -1043,6 +1043,15 @@ function getExerciseLoadRecommendation(ex, perf, targetWeek, wkData, mesoPrefix,
     return { weight: hold, targetReps: null, note: holdNote, smartTarget: hold !== baseTarget ? hold : null, smartTargetReps: null };
   }
 
+  if (mesoPrefix === "Meso 7" && targetWeek === 2 && avgReps > maxReps) {
+    const hold = Math.max(0, Math.round(avgWt / minStep) * minStep);
+    if (rirDiff != null && rirDiff <= -2) {
+      return { weight: hold, targetReps: null, note: `⏸ Holding — ${Math.round(perf.avgRir)} RIR logged (grinding past ${targetRir} target)`, smartTarget: hold !== baseTarget ? hold : null, smartTargetReps: null };
+    }
+    const increased = Math.max(0, Math.round((hold + minStep) / minStep) * minStep);
+    return { weight: increased, targetReps: maxReps, note: `↑ Increased one equipment step — ${Math.round(avgReps)} reps exceeded the ${maxReps}-rep range`, smartTarget: increased !== baseTarget ? increased : null, smartTargetReps: maxReps };
+  }
+
   const weeklyAdd = wkData[getExCategory(ex.name, ex.rest)] || 0;
   if (avgReps < minReps) {
     const gap = minReps - avgReps;
