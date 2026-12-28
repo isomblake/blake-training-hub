@@ -3336,6 +3336,15 @@ function CardioTimer({ recommendedMinutes, onSave }) {
       }
       closeInclineSegment(now);
     }
+    if (!cooldown && !warmup && !warmupComplete) {
+      const workingMs = workingSegmentsRef.current.reduce((sum, segment) => sum + segment.duration_ms, 0);
+      const active = activeSegmentRef.current;
+      if (active?.phase === "working") {
+        setWorkingDurationSeconds(Math.round((workingMs + Math.max(0, now - active.startedAt)) / 1000));
+      } else {
+        setWorkingDurationSeconds(Math.round(workingMs / 1000));
+      }
+    }
     setRunning(false);
     setDone(true);
   };
@@ -3485,21 +3494,29 @@ function CardioTimer({ recommendedMinutes, onSave }) {
 
 function CardioView({ recommendedMinutes }) {
   const [history, setHistory] = useState([]);
+  const [workoutHistory, setWorkoutHistory] = useState([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState("");
 
   const loadHistory = async () => {
     if (IS_VERCEL_PREVIEW) return;
     setHistoryLoading(true);
-    const { data, error } = await supabase
-      .from("cardio_sessions")
-      .select("id, date, duration_seconds, distance_miles, average_incline_pct, created_at")
-      .order("date", { ascending: false })
-      .order("created_at", { ascending: false })
-      .limit(30);
-    if (error) setHistoryError("Unable to load cardio history.");
-    else { setHistory(data || []); setHistoryError(""); }
-    setHistoryLoading(false);
+    try {
+      const [cardioResult, workoutResult] = await Promise.all([
+        supabase.from("cardio_sessions").select("id, date, duration_seconds, distance_miles, average_incline_pct, created_at").order("date", { ascending: false }).order("created_at", { ascending: false }).limit(60),
+        supabase.from("sessions").select("id, date, notes, status").eq("status", "completed").order("date", { ascending: false }).limit(60)
+      ]);
+      if (cardioResult.error) throw cardioResult.error;
+      if (workoutResult.error) throw workoutResult.error;
+      setHistory(cardioResult.data || []);
+      setWorkoutHistory(workoutResult.data || []);
+      setHistoryError("");
+    } catch (error) {
+      console.error("Training history load failed:", error);
+      setHistoryError("Unable to load training history. Please try again.");
+    } finally {
+      setHistoryLoading(false);
+    }
   };
 
   useEffect(() => { loadHistory(); }, []);
@@ -3519,24 +3536,75 @@ function CardioView({ recommendedMinutes }) {
       setHistoryError("Unable to save cardio session. Please try again.");
       return false;
     }
-    setHistoryError("");
     await loadHistory();
     return true;
   };
 
   const displayDuration = seconds => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+  const today = new Date();
+  const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+  const monday = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+  const weekStartKey = `${monday.getFullYear()}-${String(monday.getMonth() + 1).padStart(2, "0")}-${String(monday.getDate()).padStart(2, "0")}`;
+  const cardioThisWeek = history.filter(item => item.date >= weekStartKey && item.date <= todayKey).length;
+  const activityByDate = new Map();
+  history.forEach(item => {
+    const entry = activityByDate.get(item.date) || { cardio: 0, lifting: 0 };
+    entry.cardio += 1;
+    activityByDate.set(item.date, entry);
+  });
+  workoutHistory.forEach(item => {
+    const entry = activityByDate.get(item.date) || { cardio: 0, lifting: 0 };
+    entry.lifting += 1;
+    activityByDate.set(item.date, entry);
+  });
+  const calendarDays = Array.from({ length: 14 }, (_, index) => {
+    const day = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+    day.setDate(day.getDate() - (13 - index));
+    const key = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
+    return { key, label: day.toLocaleDateString(undefined, { weekday: "short", month: "numeric", day: "numeric" }), ...(activityByDate.get(key) || { cardio: 0, lifting: 0 }) };
+  });
+
   return (
     <div>
       <div style={{ fontSize:18, fontWeight:800, color:C.teal, marginTop:12 }}>Cardio</div>
       <div style={{ color:C.mut, fontSize:12, marginTop:5 }}>Three sessions per week: after each lower-body workout and one flexible day.</div>
       <CardioTimer recommendedMinutes={recommendedMinutes} onSave={saveCardioSession} />
       <div style={{ background:C.c2, borderRadius:10, padding:12, marginTop:12 }}>
+        <div style={{ color:C.txt, fontSize:12, fontWeight:700, marginBottom:5 }}>Weekly cardio consistency</div>
+        <div style={{ display:"flex", alignItems:"baseline", gap:6 }}>
+          <span style={{ color:C.teal, fontSize:25, fontWeight:800 }}>{Math.min(cardioThisWeek, 3)}/3</span>
+          <span style={{ color:C.mut, fontSize:10 }}>sessions completed this week</span>
+        </div>
+        <div style={{ height:5, background:C.bdr, borderRadius:5, overflow:"hidden", marginTop:8 }}>
+          <div style={{ height:"100%", width:`${Math.min(100, cardioThisWeek / 3 * 100)}%`, background:C.teal }} />
+        </div>
+        <div style={{ color:C.mut, fontSize:9, marginTop:5 }}>Counts saved cardio sessions from Monday through today. Future days are not counted as missed.</div>
+      </div>
+      <div style={{ background:C.c2, borderRadius:10, padding:12, marginTop:12 }}>
+        <div style={{ color:C.txt, fontSize:12, fontWeight:700, marginBottom:8 }}>Training calendar · last 14 days</div>
+        {historyLoading && <div style={{ color:C.mut, fontSize:10 }}>Loading training history…</div>}
+        {historyError && <div style={{ color:C.org, fontSize:10 }}>{historyError}</div>}
+        {!historyLoading && !historyError && calendarDays.map(day => (
+          <div key={day.key} style={{ display:"flex", alignItems:"center", justifyContent:"space-between", gap:8, borderTop:`1px solid ${C.bdr}`, padding:"7px 0" }}>
+            <span style={{ color:C.txt, fontSize:10, minWidth:88 }}>{day.label}</span>
+            <div style={{ display:"flex", gap:5, flex:1, justifyContent:"flex-end" }}>
+              {day.lifting > 0 && <span style={{ color:C.blu, background:C.blu+"18", padding:"3px 7px", borderRadius:5, fontSize:9, fontWeight:700 }}>Lifting{day.lifting > 1 ? ` ×${day.lifting}` : ""}</span>}
+              {day.cardio > 0 && <span style={{ color:C.teal, background:C.teal+"18", padding:"3px 7px", borderRadius:5, fontSize:9, fontWeight:700 }}>Cardio{day.cardio > 1 ? ` ×${day.cardio}` : ""}</span>}
+              {day.cardio === 0 && day.lifting === 0 && <span style={{ color:C.mut, fontSize:9 }}>—</span>}
+            </div>
+          </div>
+        ))}
+        <div style={{ display:"flex", gap:12, marginTop:7 }}>
+          <span style={{ color:C.blu, fontSize:9 }}>● Lifting</span>
+          <span style={{ color:C.teal, fontSize:9 }}>● Cardio</span>
+        </div>
+      </div>
+      <div style={{ background:C.c2, borderRadius:10, padding:12, marginTop:12 }}>
         <div style={{ color:C.txt, fontSize:12, fontWeight:700, marginBottom:5 }}>Cardio History</div>
-        {IS_VERCEL_PREVIEW && <div style={{ color:C.mut, fontSize:10 }}>History is unavailable in preview mode.</div>}
-        {!IS_VERCEL_PREVIEW && historyLoading && <div style={{ color:C.mut, fontSize:10 }}>Loading history…</div>}
-        {!IS_VERCEL_PREVIEW && historyError && <div style={{ color:C.org, fontSize:10 }}>{historyError}</div>}
-        {!IS_VERCEL_PREVIEW && !historyLoading && !historyError && history.length === 0 && <div style={{ color:C.mut, fontSize:10 }}>No cardio sessions saved yet.</div>}
-        {!IS_VERCEL_PREVIEW && history.map(item => (
+        {historyLoading && <div style={{ color:C.mut, fontSize:10 }}>Loading history…</div>}
+        {!historyLoading && !historyError && history.length === 0 && <div style={{ color:C.mut, fontSize:10 }}>No cardio sessions saved yet.</div>}
+        {!historyLoading && history.map(item => (
           <div key={item.id} style={{ borderTop:`1px solid ${C.bdr}`, paddingTop:8, marginTop:8 }}>
             <div style={{ color:C.txt, fontSize:11, fontWeight:700 }}>{new Date(item.date + "T00:00:00").toLocaleDateString()}</div>
             <div style={{ color:C.mut, fontSize:10, marginTop:3 }}>{Number(item.distance_miles).toFixed(2)} mi · {displayDuration(item.duration_seconds)} · {Number(item.average_incline_pct).toFixed(2)}% average incline</div>
@@ -3550,13 +3618,6 @@ function CardioView({ recommendedMinutes }) {
       </div>
     </div>
   );
-}
-
-// ============================================================
-// ANALYTICS PORTAL — isolated read-only dashboard
-// ============================================================
-function AnalyticsView() {
-  return <AnalyticsDashboard />;
 }
 
 export default function App() {
