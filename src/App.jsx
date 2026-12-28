@@ -3611,7 +3611,7 @@ export default function App() {
   const [currentSession, setCurrentSession] = useState(null);
   const [syncStatus, setSyncStatus] = useState("");
   const [dbConnected, setDbConnected] = useState(false);
-  const [view, setView] = useState(IS_VERCEL_PREVIEW ? "cardio" : "workout"); // "workout", "cardio", "history", or "analytics"
+  const [view, setView] = useState("workout"); // "workout", "cardio", "history", or "analytics"
   const sessionStartRef = useRef(null);
   const pendingSetSavesRef = useRef(new Set());
   const failedSetSavesRef = useRef(new Map());
@@ -4160,7 +4160,7 @@ export default function App() {
           </div>
         </div>
         <div style={{ display: "flex", gap: 4, marginTop: 6 }}>
-          {!IS_VERCEL_PREVIEW && (
+          {(
           <button onClick={() => setView("workout")}
             style={{ flex: 1, padding: "6px", borderRadius: 8, border: `1px solid ${view === "workout" ? C.blu : C.bdr}`, background: view === "workout" ? C.blu + "22" : "transparent", color: view === "workout" ? C.blu : C.mut, fontSize: 11, fontWeight: 700, cursor: "pointer" }}>
             Workout
@@ -4170,13 +4170,13 @@ export default function App() {
             style={{ flex: 1, padding: "6px", borderRadius: 8, border: `1px solid ${view === "cardio" ? C.teal : C.bdr}`, background: view === "cardio" ? C.teal + "22" : "transparent", color: view === "cardio" ? C.teal : C.mut, fontSize: 11, fontWeight: 700, cursor: "pointer" }}>
             Cardio
           </button>
-          {!IS_VERCEL_PREVIEW && (
+          {(
           <button onClick={() => setView("history")}
             style={{ flex: 1, padding: "6px", borderRadius: 8, border: `1px solid ${view === "history" ? C.gld : C.bdr}`, background: view === "history" ? C.gld + "22" : "transparent", color: view === "history" ? C.gld : C.mut, fontSize: 11, fontWeight: 700, cursor: "pointer" }}>
             History
           </button>
           )}
-          {!IS_VERCEL_PREVIEW && <button onClick={() => setView("analytics")} style={{ flex: 1, padding: "6px", borderRadius: 8, border: "1px solid " + C.bdr, color: C.mut, fontSize: 11, fontWeight: 700, cursor: "pointer", background: "transparent" }}>Analytics</button>}
+          {<button onClick={() => setView("analytics")} style={{ flex: 1, padding: "6px", borderRadius: 8, border: "1px solid " + C.bdr, color: C.mut, fontSize: 11, fontWeight: 700, cursor: "pointer", background: "transparent" }}>Analytics</button>}
         </div>
       </div>
 
@@ -4227,7 +4227,33 @@ export default function App() {
         <div style={{ textAlign: "center", padding: 40, color: C.mut, fontSize: 12 }}>Loading session data...</div>
       )}
 
-      {loaded && !currentSession && (
+      {IS_VERCEL_PREVIEW && loaded && !currentSession && (
+        <div style={{ background: C.card, border: "1px solid " + C.bdr, borderRadius: 10, padding: 12, marginBottom: 10 }}>
+          <div style={{ fontSize: 11, color: C.teal, fontWeight: 800, marginBottom: 5 }}>READ-ONLY PREVIEW</div>
+          <div style={{ fontSize: 10, color: C.mut, marginBottom: 10 }}>Program and progression display only. Logging and database changes are disabled in preview to protect production data.</div>
+          {r.sections.map((sec, si) => (
+            <div key={si} style={{ marginTop: si ? 12 : 0 }}>
+              <div style={{ fontSize: 11, fontWeight: 800, color: C.mut, textTransform: "uppercase", letterSpacing: 0.8, marginBottom: 5 }}>{sec.name}</div>
+              {sec.exercises.map(ex => {
+                const step = getExerciseLoadStep(ex);
+                const add = Number(activeWeeks[week]?.[getExCategory(ex.name, ex.rest)]) || 0;
+                const load = ex.wt == null ? "Bodyweight" : activeWeeks[week]?.deload
+                  ? `~${Math.round(ex.wt * 0.5 / step) * step} lb`
+                  : `${Math.round((ex.wt + add) / step) * step} lb`;
+                const sets = getProgrammedSetCount(ex, activeWeeks[week], week);
+                return (
+                  <div key={ex.name} style={{ padding: "8px 0", borderTop: "1px solid " + C.bdr }}>
+                    <div style={{ fontSize: 12, fontWeight: 700, color: C.txt }}>{ex.name}</div>
+                    <div style={{ fontSize: 10, color: C.mut, marginTop: 3 }}>{sets} sets · {ex.reps} reps · target {ex.targetReps ?? ex.reps} · {load}</div>
+                    {ex.note && <div style={{ fontSize: 10, color: C.org, marginTop: 3 }}>{ex.note}</div>}
+                  </div>
+                );
+              })}
+            </div>
+          ))}
+        </div>
+      )}
+      {!IS_VERCEL_PREVIEW && loaded && !currentSession && (
         <div role="alert" style={{ textAlign: "center", padding: 20, color: C.red, fontSize: 12, background: C.card, borderRadius: 10, marginBottom: 10 }}>
           <div style={{ fontWeight: 800, marginBottom: 6 }}>Workout unavailable — session not loaded</div>
           <div>{syncStatus || "The workout session could not be loaded from the database."}</div>
