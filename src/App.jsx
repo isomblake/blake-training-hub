@@ -4231,6 +4231,13 @@ export default function App() {
         <div style={{ background: C.card, border: "1px solid " + C.bdr, borderRadius: 10, padding: 12, marginBottom: 10 }}>
           <div style={{ fontSize: 11, color: C.teal, fontWeight: 800, marginBottom: 5 }}>READ-ONLY PREVIEW</div>
           <div style={{ fontSize: 10, color: C.mut, marginBottom: 10 }}>Program and progression display only. Logging and database changes are disabled in preview to protect production data.</div>
+          <div style={{ display: "flex", gap: 4, marginBottom: 8 }}>
+            {activeRoutineKeys.map((key, index) => <button key={key} onClick={() => setRoutine(index)} style={{ flex: 1, padding: "7px 2px", borderRadius: 7, border: "1px solid " + (routine === index ? C.blu : C.bdr), background: routine === index ? C.blu + "22" : "transparent", color: routine === index ? C.blu : C.mut, fontSize: 10, fontWeight: 700 }}>{key}</button>)}
+          </div>
+          <div style={{ display: "flex", gap: 3, marginBottom: 10 }}>
+            {activeWeeks.map((w, index) => <button key={index} onClick={() => setWeek(index)} style={{ flex: 1, padding: "5px 2px", borderRadius: 6, border: "1px solid " + (week === index ? C.pur : C.bdr), background: week === index ? C.pur + "22" : "transparent", color: week === index ? C.pur : C.mut, fontSize: 9, fontWeight: 700 }}>{w.deload ? "DL" : `W${index + 1}`}</button>)}
+          </div>
+          <div style={{ fontSize: 11, color: C.pur, fontWeight: 800, marginBottom: 8 }}>{activeWeeks[week].rir} · {activeWeeks[week].note}</div>
           {r.sections.map((sec, si) => (
             <div key={si} style={{ marginTop: si ? 12 : 0 }}>
               <div style={{ fontSize: 11, fontWeight: 800, color: C.mut, textTransform: "uppercase", letterSpacing: 0.8, marginBottom: 5 }}>{sec.name}</div>
