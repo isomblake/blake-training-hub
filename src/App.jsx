@@ -3540,7 +3540,7 @@ function CardioView({ recommendedMinutes }) {
       <div style={{ fontSize:18, fontWeight:800, color:C.teal, marginTop:12 }}>Cardio</div>
       <div style={{ color:C.mut, fontSize:12, marginTop:5 }}>Three sessions per week: after each lower-body workout and one flexible day.</div>
       <CardioTimer recommendedMinutes={recommendedMinutes} onSave={saveCardioSession} />
-:12 }}>
+      <div style={{ background:C.c2, borderRadius:10, padding:12, marginTop:12 }}>
         <div style={{ color:C.txt, fontSize:12, fontWeight:700, marginBottom:5 }}>Cardio History</div>
         {historyLoading && <div style={{ color:C.mut, fontSize:10 }}>Loading history…</div>}
         {!historyLoading && !historyError && history.length === 0 && <div style={{ color:C.mut, fontSize:10 }}>No cardio sessions saved yet.</div>}
