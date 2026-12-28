@@ -3620,6 +3620,10 @@ function CardioView({ recommendedMinutes }) {
   );
 }
 
+function AnalyticsView() {
+  return <AnalyticsDashboard />;
+}
+
 export default function App() {
   const [routine, setRoutine] = useState(() => {
     try {
