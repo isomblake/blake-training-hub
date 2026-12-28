@@ -3151,6 +3151,7 @@ function WarmupTimer() {
   const [remaining, setRemaining] = useState(5 * 60);
   const [running, setRunning] = useState(false);
   const [done, setDone] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
   const endAtRef = useRef(null);
   const countUpStartedAtRef = useRef(null);
   const alertedRef = useRef(false);
@@ -3162,6 +3163,7 @@ function WarmupTimer() {
       if (next === 0) {
         setRunning(false);
         setDone(true);
+        setCollapsed(true);
         if (!alertedRef.current) { alertedRef.current = true; playRestBeep(); }
       }
     }, 250);
@@ -3198,6 +3200,12 @@ function WarmupTimer() {
     alertedRef.current = false;
   };
   const display = value => `${Math.floor(value / 60)}:${String(value % 60).padStart(2, "0")}`;
+  if (done && collapsed) return (
+    <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", background:C.c2, border:`1px solid ${C.bdr}`, borderRadius:10, padding:"8px 11px", marginBottom:10 }}>
+      <div style={{ color:C.grn, fontSize:11, fontWeight:700 }}>✓ Pre-lifting warm-up complete</div>
+      <button onClick={() => setCollapsed(false)} style={{ padding:"5px 9px", border:`1px solid ${C.bdr}`, borderRadius:7, background:"transparent", color:C.mut, fontSize:10 }}>Show timer</button>
+    </div>
+  );
   return (
     <div style={{ background:C.c2, border:`1px solid ${C.bdr}`, borderRadius:10, padding:"9px 11px", marginBottom:10 }}>
       <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", gap:10 }}>
@@ -4074,7 +4082,7 @@ export default function App() {
       const exCat = getExCategory(currentEx.name, currentEx.rest);
       const minStep = getExerciseLoadStep(currentEx);
       const weeklyAdd = wkData[exCat] || 0;
-      const baseTarget = wkData.deload ? getDeloadWt(currentEx) : (currentEx.wt != null ? Math.round((currentEx.wt + weeklyAdd) / minStep) * minStep : null);
+      const baseTarget = wkData.deload ? getDeloadWt(currentEx) : (currentEx.wt != null ? (activeMeso.shortName === "Meso 7" ? Math.round(currentEx.wt / minStep) * minStep : Math.round((currentEx.wt + weeklyAdd) / minStep) * minStep) : null);
       const recommendation = getSmartRecommendation(currentEx, minStep, baseTarget);
       const lastLogged = logged[timer.setNum];
       const targetWt = lastLogged ? lastLogged.wt : recommendation.weight;
@@ -4090,7 +4098,7 @@ export default function App() {
     const exCat = getExCategory(nextEx.name, nextEx.rest);
     const minStep = getExerciseLoadStep(nextEx);
     const weeklyAdd = wkData[exCat] || 0;
-    const baseTarget = wkData.deload ? getDeloadWt(nextEx) : (nextEx.wt != null ? Math.round((nextEx.wt + weeklyAdd) / minStep) * minStep : null);
+    const baseTarget = wkData.deload ? getDeloadWt(nextEx) : (nextEx.wt != null ? (activeMeso.shortName === "Meso 7" ? Math.round(nextEx.wt / minStep) * minStep : Math.round((nextEx.wt + weeklyAdd) / minStep) * minStep) : null);
     const recommendation = getSmartRecommendation(nextEx, minStep, baseTarget);
     const targetWt = recommendation.weight;
     const targetReps = String(recommendation.targetReps != null ? recommendation.targetReps : (activeMeso.shortName === "Meso 5" ? getMeso5TargetReps(nextEx) : ((activeMeso.shortName === "Meso 6" || activeMeso.shortName === "Meso 7") && nextEx.targetReps != null ? nextEx.targetReps : nextEx.reps.split("-").at(-1))));
