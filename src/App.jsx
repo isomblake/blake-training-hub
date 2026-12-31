@@ -3252,6 +3252,78 @@ function CardioTimer({ recommendedMinutes, onSave }) {
   const activeSegmentRef = useRef(null);
   const segmentsRef = useRef([]);
   const hasStartedRef = useRef(false);
+  const initialRecommendedMinutesRef = useRef(recommendedMinutes);
+  const [sessionHydrated, setSessionHydrated] = useState(false);
+  const CARDIO_SESSION_STORAGE_KEY = "blake-training-hub-active-cardio-session-v1";
+
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(CARDIO_SESSION_STORAGE_KEY);
+      if (raw) {
+        const savedSession = JSON.parse(raw);
+        if (savedSession && savedSession.version === 1 && savedSession.updatedAt &&
+            Date.now() - savedSession.updatedAt < 24 * 60 * 60 * 1000) {
+          setMinutes(savedSession.minutes ?? recommendedMinutes);
+          setRemaining(savedSession.remaining ?? recommendedMinutes * 60);
+          setRunning(Boolean(savedSession.running));
+          setDone(Boolean(savedSession.done));
+          setCooldown(Boolean(savedSession.cooldown));
+          setCountUpSeconds(savedSession.countUpSeconds ?? 0);
+          setWorkingDurationSeconds(savedSession.workingDurationSeconds ?? 0);
+          setWarmup(Boolean(savedSession.warmup));
+          setWarmupComplete(Boolean(savedSession.warmupComplete));
+          setDistance(savedSession.distance ?? "");
+          setInclineDraft(savedSession.inclineDraft ?? "0");
+          setActiveIncline(savedSession.activeIncline ?? 0);
+          setSaved(false);
+          setSaving(false);
+          segmentsRef.current = Array.isArray(savedSession.segments) ? savedSession.segments : [];
+          workingSegmentsRef.current = Array.isArray(savedSession.workingSegments) ? savedSession.workingSegments : [];
+          activeSegmentRef.current = savedSession.activeSegment ?? null;
+          hasStartedRef.current = Boolean(savedSession.hasStarted);
+          endAtRef.current = savedSession.endAt ?? null;
+          countUpStartedAtRef.current = savedSession.countUpStartedAt ?? null;
+          alertedRef.current = Boolean(savedSession.alerted);
+        } else {
+          window.localStorage.removeItem(CARDIO_SESSION_STORAGE_KEY);
+        }
+      }
+    } catch (error) {
+      console.warn("Unable to restore active cardio session:", error);
+      try { window.localStorage.removeItem(CARDIO_SESSION_STORAGE_KEY); } catch (_) {}
+    }
+    setSessionHydrated(true);
+  }, []);
+
+  useEffect(() => {
+    if (!sessionHydrated) return;
+    if (saved) {
+      window.localStorage.removeItem(CARDIO_SESSION_STORAGE_KEY);
+      return;
+    }
+    if (!hasStartedRef.current && !done) {
+      window.localStorage.removeItem(CARDIO_SESSION_STORAGE_KEY);
+      return;
+    }
+    try {
+      window.localStorage.setItem(CARDIO_SESSION_STORAGE_KEY, JSON.stringify({
+        version: 1,
+        updatedAt: Date.now(),
+        minutes, remaining, running, done, cooldown, countUpSeconds,
+        workingDurationSeconds, warmup, warmupComplete, distance,
+        inclineDraft, activeIncline, hasStarted: hasStartedRef.current,
+        endAt: endAtRef.current,
+        countUpStartedAt: countUpStartedAtRef.current,
+        alerted: alertedRef.current,
+        segments: segmentsRef.current,
+        workingSegments: workingSegmentsRef.current,
+        activeSegment: activeSegmentRef.current
+      }));
+    } catch (error) {
+      console.warn("Unable to persist active cardio session:", error);
+    }
+  }, [sessionHydrated, minutes, running, done, cooldown, countUpSeconds,
+      workingDurationSeconds, warmup, warmupComplete, distance, inclineDraft, activeIncline, saved]);
 
   const closeInclineSegment = at => {
     const active = activeSegmentRef.current;
@@ -3278,7 +3350,9 @@ function CardioTimer({ recommendedMinutes, onSave }) {
   };
 
   useEffect(() => {
-    if (running) return;
+    if (initialRecommendedMinutesRef.current === recommendedMinutes) return;
+    initialRecommendedMinutesRef.current = recommendedMinutes;
+    if (running || hasStartedRef.current) return;
     setMinutes(recommendedMinutes);
     setRemaining(recommendedMinutes * 60);
     setDone(false);
@@ -3290,7 +3364,7 @@ function CardioTimer({ recommendedMinutes, onSave }) {
     countUpStartedAtRef.current = null;
     alertedRef.current = false;
     clearSessionMetrics();
-  }, [recommendedMinutes]);
+  }, [recommendedMinutes, running]);
 
   useEffect(() => {
     if (!running) return undefined;
