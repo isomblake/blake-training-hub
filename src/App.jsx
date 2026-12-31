@@ -3322,7 +3322,7 @@ function CardioTimer({ recommendedMinutes, onSave }) {
     } catch (error) {
       console.warn("Unable to persist active cardio session:", error);
     }
-  }, [sessionHydrated, minutes, remaining, running, done, cooldown, countUpSeconds,
+  }, [sessionHydrated, minutes, running, done, cooldown, countUpSeconds,
       workingDurationSeconds, warmup, warmupComplete, distance, inclineDraft, activeIncline, saved]);
 
   const closeInclineSegment = at => {
